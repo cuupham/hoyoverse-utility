@@ -86,12 +86,12 @@ async def test_cookie_check_separates_bad_credentials_from_operational_failure(
         ("failed", None, False, 1),
         ("challenge", None, False, 1),
         ("no_character", None, False, 0),
-        ("claimed", "provider", False, 0),
+        ("claimed", "provider", False, 1),
         ("claimed", "network", False, 1),
         ("claimed", None, True, 1),
     ],
 )
-async def test_run_outcome_distinguishes_expected_rejections_and_operational_errors(
+async def test_run_outcome_fails_on_redeem_rejections_and_operational_errors(
     mock_account, checkin_status, redeem_error, validation_error, expected_exit
 ):
     session = AsyncMock()
