@@ -63,6 +63,23 @@ def _failed_result(
     return result
 
 
+def _unknown_result(
+    message: str, retcode: int | None, error_kind: ErrorKind | None
+) -> CheckinResult:
+    """Sign outcome could not be confirmed; report it as unconfirmed, like redeem."""
+    result = CheckinResult(
+        success=False,
+        status="failed",
+        day=None,
+        message=f"{SYSTEM_MESSAGES['REDEEM_OUTCOME_UNKNOWN']} · {message}",
+        error_kind=error_kind,
+        outcome_unknown=True,
+    )
+    if retcode is not None:
+        result["retcode"] = retcode
+    return result
+
+
 async def _reconcile_sign(
     session: aiohttp.ClientSession, account: Account, game: Game
 ) -> CheckinResult | None:
@@ -189,14 +206,29 @@ async def do_checkin(
     parsed = parse_provider_envelope(sign_result)
     if not parsed.success:
         # A lost response or an already-claimed race can follow an applied sign.
-        if (
+        # Any transport failure leaves the outcome unconfirmed, so reconcile
+        # by reading state; a definite provider rejection needs no read-back.
+        ambiguous = (
             parsed.error_kind
-            in {"timeout", "network", "http_error", "invalid_json", "invalid_response"}
+            in {
+                "timeout",
+                "network",
+                "http_error",
+                "invalid_json",
+                "invalid_response",
+                "unknown",
+            }
             or parsed.retcode == RETCODE_ALREADY_SIGNED
-        ):
+        )
+        if ambiguous:
             reconciled = await _reconcile_sign(session, account, game)
             if reconciled is not None:
                 return reconciled
+            return _unknown_result(
+                parsed.error or SYSTEM_MESSAGES["REQUEST_FAILED"],
+                parsed.retcode,
+                parsed.error_kind,
+            )
         return _failed_result(
             parsed.error or SYSTEM_MESSAGES["REQUEST_FAILED"],
             parsed.retcode,
@@ -222,12 +254,9 @@ async def do_checkin(
         reconciled = await _reconcile_sign(session, account, game)
         if reconciled is not None:
             return reconciled
-        return CheckinResult(
-            success=False,
-            status="failed",
-            day=None,
-            message=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-            error_kind="invalid_response",
+        # The sign response was unreadable, so the sign may have applied.
+        return _unknown_result(
+            SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"], 0, "invalid_response"
         )
     if risk.get("is_risk") or (
         risk.get("risk_code") and risk.get("gt") and risk.get("challenge")
