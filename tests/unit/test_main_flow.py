@@ -395,7 +395,7 @@ class TestFailureCollection:
             "ACC_1 · Zenless Zone Zero · [-1] boom"
         ]
 
-    def test_redeem_failures_skip_provider_rejections(self):
+    def test_redeem_failures_include_provider_rejections(self):
         results = {
             "ACC_1": {
                 Game.GENSHIN: {
@@ -416,7 +416,8 @@ class TestFailureCollection:
             }
         }
         assert main_module._redeem_failures(results) == [
-            "ACC_1 · Genshin Impact · asia · LOST · net"
+            "ACC_1 · Genshin Impact · asia · USED · used",
+            "ACC_1 · Genshin Impact · asia · LOST · net",
         ]
 
 
