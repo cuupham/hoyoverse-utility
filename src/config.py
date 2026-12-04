@@ -80,6 +80,9 @@ MIN_ATTEMPT_TIMEOUT_SECONDS = 15
 CONNECT_TIMEOUT_SECONDS = 10  # Connection timeout
 MAX_ATTEMPTS = 3  # Total attempts, including the initial request
 RATE_LIMIT_DELAY_SECONDS = 5  # Seconds to wait when rate limited (429)
+REDEEM_MAX_COOLDOWN_SECONDS = (
+    300  # Cap on a provider-advised redeem cooldown (Retry-After)
+)
 DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh"  # IANA standard (Asia/Saigon is deprecated)
 
 # Connection pool (client session)
