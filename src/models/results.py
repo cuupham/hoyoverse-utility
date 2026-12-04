@@ -66,6 +66,7 @@ class HttpCallResult(_HttpRequired, total=False):
     error: ErrorKind
     message: str
     status: int
+    retry_after: float
 
 
 class CookieValidationResult(TypedDict):
@@ -100,12 +101,14 @@ class CheckinResult(_CheckinRequired, total=False):
     retcode: int
     action_required: bool
     error_kind: ErrorKind | None
+    outcome_unknown: bool
 
 
 class RedeemResult(_ActionRequired, total=False):
     retcode: int
     error_kind: ErrorKind | None
     outcome_unknown: bool
+    retry_after: float
 
 
 CheckinResults = dict[str, dict[Game, CheckinResult]]
