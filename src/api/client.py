@@ -226,6 +226,11 @@ async def request_json(
                             "message": last_error,
                             "status": resp.status,
                         }
+                        if resp.status == 429:
+                            # Surface the provider-advised cooldown so
+                            # callers (redeem) can honour it without
+                            # replaying the rejected request.
+                            failure["retry_after"] = delay
                     elif not 200 <= resp.status < 300:
                         return {
                             "success": False,
