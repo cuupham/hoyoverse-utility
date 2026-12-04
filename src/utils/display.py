@@ -26,7 +26,11 @@ def _plural(n: int, singular: str) -> str:
 
 def checkin_label(result: CheckinResult, *, markdown: bool = False) -> str:
     """Cell của check-in; job summary thêm icon phía trước."""
-    text, icon = CHECKIN_LABELS[result["status"]]
+    if result.get("outcome_unknown"):
+        # Unconfirmed outcome: same "Chưa xác định" wording as redeem.
+        text, icon = SYSTEM_MESSAGES["REDEEM_OUTCOME_UNKNOWN"], "❌"
+    else:
+        text, icon = CHECKIN_LABELS[result["status"]]
     label = text.format(day=result.get("day"))
     return f"{icon} {label}" if markdown else label
 
