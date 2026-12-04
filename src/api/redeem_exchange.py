@@ -14,6 +14,7 @@ from src.config import (
     PAGE_NAME_HOME_GAME,
     REDEEM_DELAY_SECONDS,
     REDEEM_LANG,
+    REDEEM_MAX_COOLDOWN_SECONDS,
     SYSTEM_MESSAGES,
     URLS,
 )
@@ -21,6 +22,42 @@ from src.models.account import Account
 from src.models.game import REGIONS, Game
 from src.models.results import RedeemResult
 from src.utils.timekeeping import unix_ms
+
+
+class RedeemCooldown:
+    """Provider-advised redeem cooldown shared by one account's run.
+
+    A 429 (or Retry-After) on one code pauses later codes in every region
+    and game of the same account until the advised time has passed. The
+    rejected request itself is never replayed, and the wait is capped so a
+    runaway advised cooldown cannot stall the run past its workflow timeout.
+    Accounts keep separate cooldowns: each account redeems with its own
+    credentials, so one account's throttle must not block another's codes.
+    """
+
+    def __init__(self) -> None:
+        self._resume_at: float | None = None
+
+    def remaining(self) -> float:
+        """Seconds left on the shared cooldown, or 0 when none is pending."""
+        if self._resume_at is None:
+            return 0.0
+        return max(0.0, self._resume_at - asyncio.get_running_loop().time())
+
+    def note(self, retry_after: float | None) -> None:
+        """Record a provider-advised cooldown, keeping the longest one."""
+        if retry_after is None:
+            return
+        capped = max(0.0, min(retry_after, REDEEM_MAX_COOLDOWN_SECONDS))
+        resume_at = asyncio.get_running_loop().time() + capped
+        if self._resume_at is None or resume_at > self._resume_at:
+            self._resume_at = resume_at
+
+    async def wait(self) -> None:
+        """Sleep until the shared cooldown expires, if one is pending."""
+        remaining = self.remaining()
+        if remaining > 0:
+            await asyncio.sleep(remaining)
 
 
 async def exchange_cdkey(
@@ -90,6 +127,11 @@ async def exchange_cdkey(
         failed["message"] = f"{SYSTEM_MESSAGES['REDEEM_OUTCOME_UNKNOWN']} · {message}"
     if parsed.retcode is not None:
         failed["retcode"] = parsed.retcode
+    retry_after = result.get("retry_after")
+    if retry_after is not None:
+        # Provider-advised cooldown (e.g. HTTP 429 Retry-After): the caller
+        # honours it before later codes; this request is never replayed.
+        failed["retry_after"] = retry_after
     return failed
 
 
@@ -100,17 +142,25 @@ async def redeem_codes_for_region(
     region_code: str,
     uid: str,
     codes: list[str],
+    cooldown: RedeemCooldown | None = None,
 ) -> dict[str, RedeemResult]:
-    """Attempt every code in a region, sequentially and with the configured delay."""
+    """Attempt every code in a region, sequentially and with the configured delay.
+
+    The wait before a code is the configured delay or the remaining
+    provider-advised cooldown, whichever is longer; the first code of a
+    region still honours a cooldown left over from an earlier region.
+    """
+    shared = cooldown or RedeemCooldown()
     results: dict[str, RedeemResult] = {}
 
     for i, code in enumerate(codes):
+        if i == 0:
+            await shared.wait()
+        else:
+            await asyncio.sleep(max(REDEEM_DELAY_SECONDS, shared.remaining()))
         result = await exchange_cdkey(session, account, game, region_code, uid, code)
         results[code] = result
-
-        # Delay giữa mỗi code (trừ code cuối)
-        if i < len(codes) - 1:
-            await asyncio.sleep(REDEEM_DELAY_SECONDS)
+        shared.note(result.get("retry_after"))
 
     return results
 
@@ -121,16 +171,19 @@ async def _redeem_game_for_account(
     game: Game,
     codes: list[str],
     game_uids: dict[str, str],
+    cooldown: RedeemCooldown | None = None,
 ) -> dict[str, dict[str, RedeemResult]]:
     """Redeem codes cho 1 game với tất cả regions.
 
     Regions run sequentially; a rejection in one region does not suppress another.
+    A provider-advised cooldown carries over to the next region.
     """
+    shared = cooldown or RedeemCooldown()
     game_results: dict[str, dict[str, RedeemResult]] = {}
 
     for region, uid in game_uids.items():
         region_result = await redeem_codes_for_region(
-            session, account, game, region, uid, codes
+            session, account, game, region, uid, codes, cooldown=shared
         )
         game_results[region] = region_result
 
@@ -145,7 +198,8 @@ async def run_redeem_for_account(
 ) -> dict[Game, dict[str, dict[str, RedeemResult]]]:
     """Chạy redeem cho 1 account với tất cả games/regions.
 
-    Strategy: Games PARALLEL, Regions SEQUENTIAL.
+    Strategy: Games PARALLEL, Regions SEQUENTIAL. One shared cooldown per
+    account, so a provider-advised pause applies across games and regions.
     """
     games_to_redeem = []
 
@@ -158,8 +212,9 @@ async def run_redeem_for_account(
     if not games_to_redeem:
         return {}
 
+    cooldown = RedeemCooldown()
     tasks = [
-        _redeem_game_for_account(session, account, game, codes, game_uids)
+        _redeem_game_for_account(session, account, game, codes, game_uids, cooldown)
         for game, codes, game_uids in games_to_redeem
     ]
 
