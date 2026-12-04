@@ -43,7 +43,7 @@ The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed
 5. **Run:** *Actions* → *Daily Check-in* → *Run workflow* on the default branch. The workflow is scheduled for **04:45 (UTC+7)** each day.
 6. **Check the report tables** in the run log — done in seconds.
 
-> ⏰ **Keep the schedule alive:** GitHub automatically disables scheduled workflows after 60 days without repository activity, and scheduled runs may start several minutes late. If the daily run stops appearing, re-enable it under *Actions* → *Daily Check-in* → *Enable workflow* (a manual run or any commit also resets the timer). A failed run emails you through GitHub's normal notifications, so leave *Settings → Notifications → Actions* on.
+> ⏰ **Keep the schedule alive:** GitHub automatically disables scheduled workflows after 60 days without repository activity, and scheduled runs may start hours late, or not run at all on a given day — observed starts have drifted by hours from the 04:45 target, and some UTC dates have no scheduled run. If the daily run stops appearing, re-enable it under *Actions* → *Daily Check-in* → *Enable workflow* (a manual run or any commit also resets the timer). A failed run emails you through GitHub's normal notifications, so leave *Settings → Notifications → Actions* on.
 
 > 🔐 Your cookie lives only in encrypted [GitHub Secrets](https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions) and is sent exclusively to official HoYoLAB API endpoints. Never paste cookies into issues or logs.
 
@@ -128,7 +128,8 @@ flowchart TD
 Runtime settings and defaults are owned by [`src/config.py`](src/config.py):
 
 - `SEMAPHORE_LIMIT` and connector limits bound concurrency.
-- `REDEEM_DELAY_SECONDS` preserves the delay between codes in a region.
+- `REDEEM_DELAY_SECONDS` is the minimum delay between codes in a region; a provider-advised cooldown (`Retry-After` after an HTTP 429) can extend the wait, and it carries over across regions and games of the same account.
+- `REDEEM_MAX_COOLDOWN_SECONDS` caps that provider-advised cooldown so a runaway value cannot stall the run.
 - `MAX_ATTEMPTS` includes the initial request; it is not an additional retry count.
 - `REQUEST_TIMEOUT_SECONDS`, `MIN_ATTEMPT_TIMEOUT_SECONDS` and `CONNECT_TIMEOUT_SECONDS` bound each attempt. Backoff and later attempts can make the complete operation take longer.
 - `RATE_LIMIT_DELAY_SECONDS` supplies the default HTTP 429 backoff.
@@ -218,7 +219,7 @@ python -m pytest tests/api_health -m live -v
 
 This repository is a CLI application. `src/api/` contains outbound HoYoLAB clients; it does not host a web API or frontend. See the [architecture](requirements/architecture.md) for module ownership.
 
-A run exits with code 1 for account-validation failures, unrecovered fetch errors, check-in failures/challenges, redemption transport/schema errors, or codes with no eligible code/game/UID combination anywhere in the run. Healthy independent work finishes first. A known no-character result and provider-level redemption rejections remain reported without failing an otherwise healthy run. Cookie-check outages are reported separately from invalid credentials.
+A run exits with code 1 for account-validation failures, unrecovered fetch errors, check-in failures/challenges, redemption transport/schema errors, provider-level redemption rejections (including used, expired or otherwise rejected codes), unconfirmed check-in/redeem outcomes, or codes with no eligible code/game/UID combination anywhere in the run. Healthy independent work finishes first. A known no-character result remains reported without failing an otherwise healthy run. Cookie-check outages are reported separately from invalid credentials.
 
 The optional read-only diagnostic uses the same credential loader and production wrappers, without printing account IDs or UIDs:
 
