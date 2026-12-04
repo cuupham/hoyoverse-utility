@@ -199,14 +199,19 @@ def _checkin_failures(checkin_results: CheckinResults) -> list[str]:
 
 
 def _redeem_failures(redeem_results: RedemptionResults) -> list[str]:
-    """Provider rejections (used, expired codes) are normal outcomes, not failures."""
+    """Every failed redemption is a run failure, including provider rejections.
+
+    A provider rejection (used, expired, invalid credentials, throttled) is a
+    definite failed outcome, not an expected result: a run that redeemed
+    nothing must not exit green. Unconfirmed outcomes are failures too.
+    """
     return [
         f"{account} · {game.value.name} · {region} · {code} · {_describe(result)}"
         for account, games in redeem_results.items()
         for game, regions in games.items()
         for region, codes in regions.items()
         for code, result in codes.items()
-        if not result["success"] and result.get("error_kind") != "provider"
+        if not result["success"]
     ]
 
 
