@@ -22,7 +22,7 @@ from src.api.client import (
 )
 from src.api.redeem_exchange import exchange_cdkey, redeem_codes_for_region
 from src.api.redeem_fetch import fetch_all_uids, fetch_cdkeys
-from src.config import STATUS_ERROR, URLS
+from src.config import REDEEM_DELAY_SECONDS, STATUS_ERROR, URLS
 from src.models.account import Account
 from src.models.game import Game
 from src.models.results import ProviderResult
@@ -88,6 +88,100 @@ async def test_provider_message_has_precedence(mock_account):
             None, mock_account, Game.GENSHIN, "asia", "000000", "CODE"
         )
     assert result["message"] == "Provider-specific detail"
+
+
+async def test_provider_cooldown_is_honoured_between_codes(mock_account):
+    responses = [
+        {
+            "success": False,
+            "status": 429,
+            "error": "http_error",
+            "message": "HTTP 429 after 1 attempts",
+            "retry_after": 30,
+        },
+        {"success": True, "data": {"retcode": 0, "data": {}}},
+    ]
+    with (
+        patch(
+            "src.api.redeem_exchange.request_json",
+            new=AsyncMock(side_effect=responses),
+        ) as api,
+        patch("src.api.redeem_exchange.asyncio.sleep", new=AsyncMock()) as sleep,
+    ):
+        results = await redeem_codes_for_region(
+            None, mock_account, Game.GENSHIN, "asia", "000000", ["FIRST", "SECOND"]
+        )
+    assert api.await_count == 2
+    assert results["SECOND"]["success"] is True
+    # The second code waited out the advised 30 s cooldown, not just the
+    # fixed 7 s delay; the rejected first request was never replayed.
+    assert any(call.args[0] > REDEEM_DELAY_SECONDS for call in sleep.await_args_list)
+
+
+async def test_region_start_honours_pending_cooldown(mock_account):
+    from src.api.redeem_exchange import RedeemCooldown
+
+    cooldown = RedeemCooldown()
+    cooldown.note(30)
+    response = {"success": True, "data": {"retcode": 0, "data": {}}}
+    with (
+        patch(
+            "src.api.redeem_exchange.request_json",
+            new=AsyncMock(return_value=response),
+        ),
+        patch("src.api.redeem_exchange.asyncio.sleep", new=AsyncMock()) as sleep,
+    ):
+        results = await redeem_codes_for_region(
+            None,
+            mock_account,
+            Game.GENSHIN,
+            "asia",
+            "000000",
+            ["CODE"],
+            cooldown=cooldown,
+        )
+    assert results["CODE"]["success"] is True
+    assert any(call.args[0] > REDEEM_DELAY_SECONDS for call in sleep.await_args_list)
+
+
+def test_provider_redeem_rejection_is_a_run_failure():
+    from src.main import _redeem_failures
+
+    failures = _redeem_failures(
+        {
+            "ACC_1": {
+                Game.GENSHIN: {
+                    "asia": {
+                        "CODE": {
+                            "success": False,
+                            "message": "Already used",
+                            "retcode": -2016,
+                            "error_kind": "provider",
+                        }
+                    }
+                }
+            }
+        }
+    )
+    assert len(failures) == 1
+    assert "[-2016]" in failures[0]
+
+
+@pytest.mark.parametrize("error_kind", ["timeout", "unknown"])
+async def test_unconfirmed_sign_is_reported_unknown(mock_account, error_kind):
+    before = {"is_sign": False, "total_sign_day": 1, "error": None}
+    failure = {"success": False, "error": error_kind, "message": "Request timed out"}
+    with (
+        patch(
+            "src.api.checkin.get_checkin_info",
+            new=AsyncMock(return_value=before),
+        ),
+        patch("src.api.checkin.request_json", new=AsyncMock(return_value=failure)),
+    ):
+        result = await do_checkin(None, mock_account, Game.GENSHIN)
+    assert result["success"] is False
+    assert result.get("outcome_unknown") is True
+    assert result["message"].startswith("Chưa xác định")
 
 
 def test_activity_urls_use_configured_provider_host():
