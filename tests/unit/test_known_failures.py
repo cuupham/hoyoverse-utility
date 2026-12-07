@@ -135,6 +135,103 @@ class TestRecordFromResultsAndPrune:
         # Expired entries are pruned regardless.
         assert store.prune({}, NOW + timedelta(days=31)) == 2
 
+
+class TestMalformedEntries:
+    """A hand-edited/corrupt state file must never crash a run: bad
+    entries are ignored (fail-open), never treated as valid forever."""
+
+    def _key(self, retcode=-2017):
+        return f"ACC_2|gs|asia|CODE1|{retcode}"
+
+    def test_entry_that_is_not_a_dict_is_ignored_and_pruned(self, tmp_path):
+        store = _store(tmp_path)
+        store.entries[self._key()] = "not-a-dict"
+        assert store.lookup("ACC_2", Game.GENSHIN, "asia", "CODE1", NOW) is None
+        assert store.lookup_entry("ACC_2", Game.GENSHIN, "asia", "CODE1", NOW) is None
+        assert store.prune({Game.GENSHIN: {"CODE1"}}, NOW) == 1
+        assert store.entries == {}
+
+    def test_entry_missing_retcode_is_ignored(self, tmp_path):
+        store = _store(tmp_path)
+        store.entries[self._key()] = {"expires_at": "2027-01-06T02:45:00Z"}
+        assert store.lookup("ACC_2", Game.GENSHIN, "asia", "CODE1", NOW) is None
+
+    def test_entry_with_string_or_bool_retcode_is_ignored(self, tmp_path):
+        store = _store(tmp_path)
+        store.entries[self._key()] = {
+            "retcode": "-2017",
+            "expires_at": "2027-01-06T02:45:00Z",
+        }
+        assert store.lookup("ACC_2", Game.GENSHIN, "asia", "CODE1", NOW) is None
+        store.entries[self._key()] = {
+            "retcode": True,
+            "expires_at": "2027-01-06T02:45:00Z",
+        }
+        assert store.lookup("ACC_2", Game.GENSHIN, "asia", "CODE1", NOW) is None
+
+    def test_entry_with_mismatched_retcode_is_ignored(self, tmp_path):
+        store = _store(tmp_path)
+        store.entries[self._key()] = {
+            "retcode": -2011,
+            "expires_at": "2026-12-14T02:45:00Z",
+        }
+        assert store.lookup("ACC_2", Game.GENSHIN, "asia", "CODE1", NOW) is None
+
+    def test_entry_missing_expires_at_is_treated_as_expired(self, tmp_path):
+        store = _store(tmp_path)
+        store.entries[self._key()] = {"retcode": -2017, "hits": 3}
+        assert store.lookup("ACC_2", Game.GENSHIN, "asia", "CODE1", NOW) is None
+        assert store.prune({Game.GENSHIN: {"CODE1"}}, NOW) == 1
+        assert store.entries == {}
+
+    def test_entry_with_unparseable_expires_at_is_treated_as_expired(self, tmp_path):
+        store = _store(tmp_path)
+        store.entries[self._key()] = {"retcode": -2017, "expires_at": "not-a-date"}
+        assert store.lookup("ACC_2", Game.GENSHIN, "asia", "CODE1", NOW) is None
+        assert store.prune({Game.GENSHIN: {"CODE1"}}, NOW) == 1
+
+    def test_entry_with_non_numeric_hits_still_looks_up(self, tmp_path):
+        store = _store(tmp_path)
+        store.entries[self._key()] = {
+            "retcode": -2017,
+            "expires_at": "2027-01-06T02:45:00Z",
+            "hits": "many",
+        }
+        assert store.lookup("ACC_2", Game.GENSHIN, "asia", "CODE1", NOW) == -2017
+        assert store.entries[self._key()]["hits"] == 1
+
+    def test_record_replaces_a_corrupt_entry(self, tmp_path):
+        store = _store(tmp_path)
+        store.entries[self._key()] = "junk"
+        assert store.record("ACC_2", Game.GENSHIN, "asia", "CODE1", -2017, NOW) is True
+        assert store.lookup("ACC_2", Game.GENSHIN, "asia", "CODE1", NOW) == -2017
+
+
+class TestPruneNeedsRealFetchData:
+    """Absence is only counted when the fetch actually returned code
+    data for that game; a failed or empty fetch says nothing."""
+
+    def test_missing_game_is_not_counted_absent(self, tmp_path):
+        store = _store(tmp_path)
+        store.record("ACC_2", Game.GENSHIN, "asia", "GONE", -2017, NOW)
+        assert store.prune({}, NOW) == 0
+        assert store.entries["ACC_2|gs|asia|GONE|-2017"]["absent_runs"] == 0
+        # A fetch that failed for Genshin but returned data for another
+        # game still says nothing about Genshin codes.
+        assert store.prune({Game.STAR_RAIL: {"OTHER"}}, NOW) == 0
+        assert store.entries["ACC_2|gs|asia|GONE|-2017"]["absent_runs"] == 0
+
+    def test_empty_fetched_set_is_not_counted_absent(self, tmp_path):
+        store = _store(tmp_path)
+        store.record("ACC_2", Game.GENSHIN, "asia", "GONE", -2017, NOW)
+        assert store.prune({Game.GENSHIN: set()}, NOW) == 0
+        assert store.entries["ACC_2|gs|asia|GONE|-2017"]["absent_runs"] == 0
+        # ...while a real non-empty fetch without the code does count.
+        assert store.prune({Game.GENSHIN: {"OTHER"}}, NOW) == 0
+        assert store.entries["ACC_2|gs|asia|GONE|-2017"]["absent_runs"] == 1
+
+
+class TestStateFileContents:
     def test_state_file_contains_no_secrets(self, tmp_path):
         store = _store(tmp_path)
         store.record("ACC_2", Game.GENSHIN, "asia", "CODE1", -2017, NOW)
