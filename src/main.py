@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
+import os
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from src.api.checkin import check_cookie, run_checkin_for_account
 from src.api.client import create_session
 from src.api.redeem_exchange import run_redeem_for_account
 from src.api.redeem_fetch import fetch_all_uids, fetch_cdkeys
-from src.config import STATUS_ERROR, STATUS_UNVERIFIED, SYSTEM_MESSAGES
+from src.config import (
+    KNOWN_NON_FATAL_REDEEM_RETCODES,
+    STATUS_ERROR,
+    STATUS_UNVERIFIED,
+    SYSTEM_MESSAGES,
+)
 from src.models.account import Account
 from src.models.game import Game
 from src.models.results import (
@@ -31,8 +38,14 @@ from src.utils.display import (
     display_redeem_results,
     display_result,
 )
-from src.utils.environment import account_sort_key, get_accounts_from_env
+from src.utils.environment import (
+    account_sort_key,
+    load_account_metadata,
+    load_accounts,
+)
+from src.utils.known_failures import KnownFailuresStore
 from src.utils.logger import ctx, log_error, log_print
+from src.utils.result_file import build_run_result, write_run_result
 from src.utils.summary import write_job_summary
 from src.utils.timekeeping import TZ
 
@@ -53,28 +66,54 @@ def print_header() -> None:
 async def validate_accounts(
     session: aiohttp.ClientSession,
     accounts: list[Account],
+    metadata: dict[str, dict[str, str]] | None = None,
 ) -> AccountValidationResult:
     """Validate tất cả cookies song song.
 
     Cookie hỏng thật (invalid_credentials) bị loại. Khi chỉ không kiểm tra được
     (mạng/5xx/timeout) account vẫn được chạy tiếp: check-in tự phát hiện cookie
     hỏng, còn bỏ qua sẽ làm mất cả ngày điểm danh. Lỗi vẫn được báo (exit 1).
+    ``metadata`` (từ accounts.meta.json) chỉ thêm ghi chú con người đọc được
+    vào lỗi cookie hết hạn — tên hiển thị, lần đổi cookie cuối — không chứa
+    secret và không đổi hành vi.
     """
+    meta = metadata or {}
     tasks = [check_cookie(session, acc) for acc in accounts]
     results = await asyncio.gather(*tasks)
 
     valid_accounts = []
     verified = 0
     errors = []
+    email_masks: dict[str, str | None] = {}
     name_w = max(len(acc.name) for acc in accounts) + 2
     lines = []
     for acc, result in zip(accounts, results):
+        email_masks[acc.name] = result.get("email_mask")
         if result["valid"]:
             valid_accounts.append(acc)
             verified += 1
             detail = result["email_mask"]
         else:
-            errors.append(f"{acc.name} · {result['error']}")
+            error_text = result["error"] or SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"]
+            if result.get("status") == "invalid_credentials":
+                # check_cookie already says the cookie is expired; add the
+                # human note (whose account, last rotation) when known.
+                note = meta.get(acc.name, {})
+                hint = " · ".join(
+                    part
+                    for part in (
+                        note.get("display_name", ""),
+                        (
+                            f"đổi cookie lần cuối {note['last_rotated']}"
+                            if note.get("last_rotated")
+                            else ""
+                        ),
+                    )
+                    if part
+                )
+                if hint:
+                    error_text = f"{error_text} ({hint})"
+            errors.append(f"{acc.name} · {error_text}")
             if result.get("status") == "check_failed":
                 valid_accounts.append(acc)
                 detail = STATUS_UNVERIFIED
@@ -88,7 +127,7 @@ async def validate_accounts(
     for line in lines:
         log_print(line)
     log_print()
-    return AccountValidationResult(valid_accounts, errors)
+    return AccountValidationResult(valid_accounts, errors, email_masks)
 
 
 async def run_checkin(
@@ -160,6 +199,7 @@ async def run_redeem_for_all(
     accounts: list[Account],
     cdkeys: dict[Game, list[str]],
     account_uids: dict[str, dict[Game, dict[str, str]]],
+    known_failures: KnownFailuresStore | None = None,
 ) -> RedemptionResults:
     """Thực thi redeem cho các accounts có UID."""
     eligible = [
@@ -176,7 +216,13 @@ async def run_redeem_for_all(
 
     results = await asyncio.gather(
         *(
-            run_redeem_for_account(session, acc, cdkeys, account_uids[acc.name])
+            run_redeem_for_account(
+                session,
+                acc,
+                cdkeys,
+                account_uids[acc.name],
+                known_failures=known_failures,
+            )
             for acc in eligible
         )
     )
@@ -199,31 +245,129 @@ def _checkin_failures(checkin_results: CheckinResults) -> list[str]:
 
 
 def _redeem_failures(redeem_results: RedemptionResults) -> list[str]:
-    """Every failed redemption is a run failure, including provider rejections.
+    """Fatal redeem failures only — these decide the run's exit code.
 
-    A provider rejection (used, expired, invalid credentials, throttled) is a
-    definite failed outcome, not an expected result: a run that redeemed
-    nothing must not exit green. Unconfirmed outcomes are failures too.
+    Known stable rejections (``-2017`` already used, ``-2011`` rank
+    requirement) are *not* failures: the provider has given a definite
+    answer for that account/game/region, and re-running changes nothing.
+    They stay visible in the log table, the job summary and the run
+    result JSON, and skipped ones are counted there — they just do not
+    turn the run red. Everything else is fatal: unconfirmed outcomes,
+    transport/schema errors, dead credentials (``-100``), other provider
+    rejections (e.g. ``-2016``, ``-2001``, ``-2003``), and provider
+    rejections with no retcode at all (unclassifiable, fail closed).
     """
-    return [
-        f"{account} · {game.value.name} · {region} · {code} · {_describe(result)}"
-        for account, games in redeem_results.items()
-        for game, regions in games.items()
-        for region, codes in regions.items()
-        for code, result in codes.items()
-        if not result["success"]
-    ]
+    failures = []
+    for account, games in redeem_results.items():
+        for game, regions in games.items():
+            for region, codes in regions.items():
+                for code, result in codes.items():
+                    if result["success"] or result.get("skipped_known_failure"):
+                        continue
+                    if result.get("retcode") in KNOWN_NON_FATAL_REDEEM_RETCODES:
+                        continue
+                    failures.append(
+                        f"{account} · {game.value.name} · {region} · {code} · "
+                        f"{_describe(result)}"
+                    )
+    return failures
 
 
-async def main() -> None:
+def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """CLI flags. ``argv=None`` parses ``sys.argv[1:]`` (entry point
+    only); tests call :func:`main` without args and get the defaults."""
+    parser = argparse.ArgumentParser(
+        description="HoYoLab daily check-in & redeem codes"
+    )
+    parser.add_argument(
+        "--accounts-from",
+        default=None,
+        metavar="SPEC",
+        help="Account source: env (default), dotenv or dotenv:/path/to/.env; "
+        "overrides ACCOUNTS_SOURCE",
+    )
+    return parser.parse_args(argv)
+
+
+def _run_context() -> tuple[int | None, str, str | None]:
+    """CI metadata for the result file; None/local values when run locally."""
+    run_id_raw = os.environ.get("GITHUB_RUN_ID")
+    return (
+        int(run_id_raw) if run_id_raw and run_id_raw.isdigit() else None,
+        os.environ.get("GITHUB_EVENT_NAME") or "local",
+        (os.environ.get("GITHUB_SHA") or "")[:7] or None,
+    )
+
+
+def _write_early_run_result(
+    started_at: datetime,
+    accounts: list[Account],
+    failures: list[str],
+    *,
+    validation_masks: dict[str, str | None] | None = None,
+    valid_names: set[str] | None = None,
+) -> None:
+    """Best-effort result file (and job summary) for a run that exits
+    before the main flow finishes.
+
+    Early exits — no accounts, no parseable cookie, validation failed
+    for every account, bad account source — still get a
+    ``results/*.json`` with the right ``exit_code``, so the CI artifact
+    is never silently empty. Writing never changes the exit code.
+    """
+    finished_at = datetime.now(timezone.utc)
+    run_id, trigger, commit = _run_context()
+    masks = validation_masks or {}
+    names = valid_names or set()
+    write_run_result(
+        build_run_result(
+            run_id=run_id,
+            trigger=trigger,
+            commit=commit,
+            trace_id=ctx.trace_id,
+            started_at=started_at,
+            finished_at=finished_at,
+            accounts=[
+                {
+                    "name": acc.name,
+                    "valid": acc.name in names,
+                    "email_mask": masks.get(acc.name),
+                }
+                for acc in accounts
+            ],
+            checkin_results={},
+            redeem_results={},
+            account_uids={},
+            failures=list(failures),
+            exit_code=1,
+        )
+    )
+    write_job_summary({}, failures, ctx.elapsed_seconds)
+
+
+async def main(cli_args: argparse.Namespace | None = None) -> None:
     """Main flow"""
+    started_at = datetime.now(timezone.utc)
     ctx.reset_timer()
     print_header()
 
-    # Bước 1: Đọc accounts từ env
-    env_accounts = get_accounts_from_env()
+    # Bước 1: Đọc accounts (env mặc định; --accounts-from / ACCOUNTS_SOURCE đổi nguồn)
+    try:
+        env_accounts = load_accounts(
+            cli_args.accounts_from if cli_args is not None else None
+        )
+    except ValueError as error:
+        # Bad source spec (e.g. ACCOUNTS_SOURCE=bogus): a clear error,
+        # not a bare traceback — and still a result file for the run.
+        message = f"Nguồn account không hợp lệ: {error}"
+        log_error("SYSTEM", message)
+        _write_early_run_result(started_at, [], [message])
+        sys.exit(1)
     if not env_accounts:
         log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"])
+        _write_early_run_result(
+            started_at, [], [SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"]]
+        )
         sys.exit(1)
 
     accounts: list[Account] = []
@@ -239,16 +383,35 @@ async def main() -> None:
     if not accounts:
         display_failures(failures)
         log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_NONE_VALID"])
+        _write_early_run_result(started_at, [], failures)
         sys.exit(1)
+
+    known_failures = KnownFailuresStore()
+    known_failures.load()
+    checkin_results: CheckinResults = {}
+    redeem_results: RedemptionResults = {}
+    cdkeys: dict[Game, list[str]] = {game: [] for game in Game}
+    account_uids: dict[str, dict[Game, dict[str, str]]] = {}
+    validation_masks: dict[str, str | None] = {}
+    valid_names: set[str] = set()
 
     async with create_session() as session:
         # Bước 2: Validate cookies
-        validation = await validate_accounts(session, accounts)
+        validation = await validate_accounts(session, accounts, load_account_metadata())
         valid_accounts = validation.valid_accounts
+        validation_masks = validation.email_masks
+        valid_names = {acc.name for acc in valid_accounts}
         failures += validation.errors
         if not valid_accounts:
             display_failures(failures)
             log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_ALL_FAILED"])
+            _write_early_run_result(
+                started_at,
+                accounts,
+                failures,
+                validation_masks=validation.email_masks,
+                valid_names=set(),
+            )
             sys.exit(1)
 
         # Bước 3: Check-in + Fetch data song song
@@ -268,7 +431,11 @@ async def main() -> None:
 
         if any(cdkeys.values()):
             redeem_results = await run_redeem_for_all(
-                session, valid_accounts, cdkeys, account_uids
+                session,
+                valid_accounts,
+                cdkeys,
+                account_uids,
+                known_failures=known_failures,
             )
             if redeem_results:
                 display_redeem_results(redeem_results)
@@ -276,11 +443,48 @@ async def main() -> None:
             else:
                 log_print(SYSTEM_MESSAGES["REDEEM_NO_ELIGIBLE"])
 
+    # Session đã đóng: ghi lại lỗi đã-biết rồi mới kết luận exit code.
+    # Lưu state không bao giờ được đổi exit code (save() nuốt lỗi I/O).
+    known_failures.record_from_results(redeem_results)
+    if any(cdkeys.values()):
+        # Only prune when the fetch actually returned code data. An
+        # all-failed (or empty) fetch must not count its codes as
+        # "absent" — prune() itself also ignores games with no data.
+        known_failures.prune({game: set(codes) for game, codes in cdkeys.items()})
+    known_failures.save()
+
+    exit_code = 1 if failures else 0
+    finished_at = datetime.now(timezone.utc)
+    run_id, trigger, commit = _run_context()
+    result_data = build_run_result(
+        run_id=run_id,
+        trigger=trigger,
+        commit=commit,
+        trace_id=ctx.trace_id,
+        started_at=started_at,
+        finished_at=finished_at,
+        accounts=[
+            {
+                "name": acc.name,
+                "valid": acc.name in valid_names,
+                "email_mask": validation_masks.get(acc.name),
+            }
+            for acc in accounts
+        ],
+        checkin_results=checkin_results,
+        redeem_results=redeem_results,
+        account_uids=account_uids,
+        failures=failures,
+        exit_code=exit_code,
+    )
+    # Ghi file kết quả không được đổi exit code (write_run_result nuốt lỗi I/O).
+    write_run_result(result_data)
+
     display_result(checkin_results, failures, ctx.elapsed_seconds)
-    write_job_summary(checkin_results, failures, ctx.elapsed_seconds)
-    if failures:
+    write_job_summary(checkin_results, failures, ctx.elapsed_seconds, redeem_results)
+    if exit_code:
         sys.exit(1)
 
 
 if __name__ == "__main__":  # pragma: no cover
-    asyncio.run(main())
+    asyncio.run(main(parse_cli_args()))

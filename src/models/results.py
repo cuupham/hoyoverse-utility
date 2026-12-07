@@ -53,6 +53,10 @@ class RedemptionData:
 class AccountValidationResult:
     valid_accounts: list[Account]
     errors: list[str] = field(default_factory=list)
+    # Masked email per account name, as returned by the cookie check
+    # (None when the check did not return one). Used for the run result
+    # file; never contains a cookie or full email address.
+    email_masks: dict[str, str | None] = field(default_factory=dict)
 
 
 class _HttpRequired(TypedDict):
@@ -109,6 +113,9 @@ class RedeemResult(_ActionRequired, total=False):
     error_kind: ErrorKind | None
     outcome_unknown: bool
     retry_after: float
+    # True when the attempt was skipped from the known-failure list
+    # (src/utils/known_failures.py) without calling the provider.
+    skipped_known_failure: bool
 
 
 CheckinResults = dict[str, dict[Game, CheckinResult]]

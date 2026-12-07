@@ -1,7 +1,5 @@
 """Centralized configuration - Tất cả constants và settings"""
 
-from typing import TypedDict
-
 # ==================== COMMON HEADERS ====================
 COMMON_HEADERS = {
     "accept": "application/json, text/plain, */*",
@@ -27,46 +25,18 @@ ORIGINS = {
 
 
 # ==================== API URLs ====================
-# Typed endpoint groups keep shared and per-game routes distinct.
-class GameEndpoints(TypedDict):
-    gs: str
-    sr: str
-    zzz: str
-
-
-class ApiUrls(TypedDict):
-    check_cookie: str
-    checkin_info: GameEndpoints
-    checkin_sign: GameEndpoints
-    fetch_cdkeys: str
-    fetch_uid: str
-    redeem: GameEndpoints
-
-
-URLS: ApiUrls = {
+# Only endpoints shared by every game live here. Per-game endpoints
+# (check-in info/sign, redeem) live with the game in src/games.json and
+# are read off GameInfo — see src/models/game.py. That keeps one source
+# of truth per game and makes a missing URL a loud registry error at
+# import time instead of a KeyError mid-run.
+URLS: dict[str, str] = {
     # Cookie validation
     "check_cookie": "https://bbs-api-os.hoyolab.com/community/misc/wapi/account/user_brief_info",
-    # Check-in
-    "checkin_info": {
-        "gs": "https://sg-act-public-api.hoyolab.com/event/sol/info",
-        "sr": "https://sg-act-public-api.hoyolab.com/event/luna/hkrpg/os/info",
-        "zzz": "https://sg-act-public-api.hoyolab.com/event/luna/zzz/os/info",
-    },
-    "checkin_sign": {
-        "gs": "https://sg-act-public-api.hoyolab.com/event/sol/sign",
-        "sr": "https://sg-act-public-api.hoyolab.com/event/luna/hkrpg/os/sign",
-        "zzz": "https://sg-act-public-api.hoyolab.com/event/luna/zzz/os/sign",
-    },
     # CDKeys
     "fetch_cdkeys": "https://bbs-api-os.hoyolab.com/community/painter/wapi/circle/channel/guide/material",
     # UID
     "fetch_uid": "https://api-account-os.hoyolab.com/binding/api/getUserGameRolesByLtoken",
-    # Redeem
-    "redeem": {
-        "gs": "https://public-operation-hk4e.hoyolab.com/common/apicdkey/api/webExchangeCdkeyHyl",
-        "sr": "https://public-operation-hkrpg.hoyolab.com/common/apicdkey/api/webExchangeCdkeyHyl",
-        "zzz": "https://public-operation-nap.hoyolab.com/common/apicdkey/api/webExchangeCdkeyHyl",
-    },
 }
 
 # ==================== SETTINGS ====================
@@ -104,6 +74,17 @@ REDEEM_LANG = "en"
 RETCODE_INVALID_CREDENTIALS = -100
 RETCODE_NO_CHARACTER = -10002
 RETCODE_ALREADY_SIGNED = -5003
+# Redeem rejections that are known, stable outcomes for a given
+# (account, game, region[, code]) and must not fail an otherwise healthy
+# run: -2017 the UID already redeemed this code, -2011 the character on
+# that server is below the required rank. Any other provider rejection
+# (e.g. -2016, -2001, -2003) is still a run failure: it may mean the
+# fetched code list is stale or the provider changed behaviour.
+RETCODE_REDEEM_ALREADY_USED = -2017
+RETCODE_REDEEM_RANK_REQUIREMENT = -2011
+KNOWN_NON_FATAL_REDEEM_RETCODES = frozenset(
+    {RETCODE_REDEEM_ALREADY_USED, RETCODE_REDEEM_RANK_REQUIREMENT}
+)
 
 # x-rpc-app_version cố tình KHÔNG gửi cho cookie check (user_brief_info): đã
 # verify trên account thật, header này không ảnh hưởng kết quả.
@@ -112,6 +93,7 @@ RETCODE_ALREADY_SIGNED = -5003
 SYSTEM_MESSAGES = {
     "REQUEST_FAILED": "Request failed",
     "REDEEM_SUCCESS": "Thành công",
+    "REDEEM_SKIPPED_KNOWN": "Đã bỏ qua (lỗi đã biết)",
     "REDEEM_OUTCOME_UNKNOWN": "Chưa xác định",
     "REDEEM_UNKNOWN_REGION": "Unknown region: {region_code}",
     "CHECKIN_SUCCESS": "Điểm danh thành công",

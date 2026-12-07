@@ -110,14 +110,15 @@ def build_rpc_headers(
 
 def build_sign_payload(game: Game) -> dict[str, str]:
     payload = {"act_id": game.value.act_id}
-    if game is not Game.GENSHIN:
+    if not game.value.sign_lang_in_query:
         payload["lang"] = RPC_LANGUAGE
     return payload
 
 
 def build_sign_params(game: Game) -> dict[str, str] | None:
-    """Genshin sends lang in the query string; the other games in the body."""
-    return {"lang": RPC_LANGUAGE} if game is Game.GENSHIN else None
+    """Games with sign_lang_in_query send lang in the query string; the
+    others send it in the body."""
+    return {"lang": RPC_LANGUAGE} if game.value.sign_lang_in_query else None
 
 
 def build_sign_headers(account: Account, game: Game, page_name: str) -> dict[str, str]:
@@ -128,7 +129,7 @@ def build_sign_headers(account: Account, game: Game, page_name: str) -> dict[str
         page_name,
         game=game,
     )
-    if game is Game.GENSHIN:
+    if game.value.sign_lang_in_query:
         headers.update(
             {
                 "content-type": "application/json;charset=UTF-8",

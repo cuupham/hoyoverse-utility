@@ -112,13 +112,19 @@ async def check_cookie(
         return CookieValidationResult(
             valid=True, status="valid", email_mask=email, error=None
         )
+    if parsed.retcode == RETCODE_INVALID_CREDENTIALS:
+        # -100 means the cookie is dead; say so plainly (with the account
+        # name attached by the caller) instead of repeating the provider's
+        # generic message, so rotation is obvious in the log.
+        return CookieValidationResult(
+            valid=False,
+            status="invalid_credentials",
+            email_mask=None,
+            error="cookie hết hạn, cần lấy lại",
+        )
     return CookieValidationResult(
         valid=False,
-        status=(
-            "invalid_credentials"
-            if parsed.retcode == RETCODE_INVALID_CREDENTIALS
-            else "check_failed"
-        ),
+        status="check_failed",
         email_mask=None,
         error=parsed.error or SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
     )
@@ -141,7 +147,7 @@ async def get_checkin_info(
     params = {"lang": RPC_LANGUAGE, "act_id": game_info.act_id}
 
     result = await request_json(
-        session, URLS["checkin_info"][game_info.code], headers, params=params
+        session, game_info.checkin_info_url, headers, params=params
     )
 
     parsed = parse_provider_envelope(result)
@@ -195,7 +201,7 @@ async def do_checkin(
 
     sign_result = await request_json(
         session,
-        URLS["checkin_sign"][game_info.code],
+        game_info.checkin_sign_url,
         headers,
         json_data=build_sign_payload(game),
         params=build_sign_params(game),

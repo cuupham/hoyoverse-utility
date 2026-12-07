@@ -214,3 +214,8 @@ __marimo__/
 .brain/
 docs/
 .env.sh
+# Run outputs (generated, never committed; secrets must never land here)
+results/
+state/
+# Account metadata (optional, secret-free notes — see accounts.meta.json.example)
+accounts.meta.json
