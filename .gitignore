@@ -214,3 +214,6 @@ __marimo__/
 .brain/
 docs/
 .env.sh
+# Run outputs (generated, never committed; secrets must never land here)
+results/
+state/

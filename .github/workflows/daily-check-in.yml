@@ -9,8 +9,6 @@ on:
 permissions:
   contents: read
 
-# Một instance tại một thời điểm; run mới xếp hàng chờ, không hủy run đang
-# điểm danh/redeem dở (thao tác không idempotent).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -36,6 +34,14 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Restore known redeem failures
+        uses: actions/cache@v4
+        with:
+          path: state/redeem-known-failures.json
+          key: redeem-state-v1-${{ github.ref_name }}
+          restore-keys: |
+            redeem-state-v1-
+
       - name: Run check-in and redeem
         env:
           ACC_1: ${{ secrets.ACC_1 }}
@@ -43,3 +49,19 @@ jobs:
           ACC_3: ${{ secrets.ACC_3 }}
           ACC_4: ${{ secrets.ACC_4 }}
         run: python -m src.main
+
+      - name: Save known redeem failures
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state/redeem-known-failures.json
+          key: redeem-state-v1-${{ github.ref_name }}-${{ github.run_id }}
+
+      - name: Upload run result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run-result-${{ github.run_id }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30

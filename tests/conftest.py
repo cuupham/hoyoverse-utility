@@ -40,8 +40,21 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest.fixture(autouse=True)
 def isolate_ci_environment(monkeypatch):
-    """Tests run on GitHub Actions too; they must not write to its job summary."""
+    """Tests run on GitHub Actions too; they must not write to its job summary,
+    and must not leak CI metadata (run id / event / SHA) into result files."""
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
+    monkeypatch.delenv("GITHUB_SHA", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def isolate_run_outputs(monkeypatch, tmp_path):
+    """main() writes results/*.json and state/*.json; keep them in tmp
+    so unit/integration runs never pollute the repo checkout."""
+    monkeypatch.setenv("RESULTS_DIR", str(tmp_path / "results"))
+    monkeypatch.setenv("KNOWN_FAILURES_FILE", str(tmp_path / "state" / "known.json"))
 
 
 # ==================== MOCK HELPERS ====================
