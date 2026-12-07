@@ -46,10 +46,7 @@ jobs:
 
       - name: Run check-in and redeem
         env:
-          ACC_1: ${{ secrets.ACC_1 }}
-          ACC_2: ${{ secrets.ACC_2 }}
-          ACC_3: ${{ secrets.ACC_3 }}
-          ACC_4: ${{ secrets.ACC_4 }}
+          ACCOUNTS_JSON: ${{ secrets.ACCOUNTS_JSON }}
         run: python -m src.main
 
       - name: Save known redeem failures

@@ -219,3 +219,5 @@ results/
 state/
 # Account metadata (optional, secret-free notes — see accounts.meta.json.example)
 accounts.meta.json
+# Account cookies (JSON list — see accounts.json.example; never commit a real cookie)
+accounts.json
