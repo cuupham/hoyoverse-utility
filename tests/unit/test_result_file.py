@@ -110,13 +110,63 @@ class TestBuildRunResult:
             assert forbidden not in text.lower()
         assert data["accounts"][0]["email_mask"] == "a****@x.com"
 
+    def test_accounts_are_whitelisted(self):
+        data = _data()
+        data["accounts"] = [
+            {
+                "name": "ACC_1",
+                "valid": True,
+                "email_mask": "a****@x.com",
+                "cookie": "secret-cookie",
+                "token": "secret-token",
+            }
+        ]
+        # build_run_result already whitelists, but re-check through the
+        # public shape: only name/valid/email_mask may reach the file.
+        rebuilt = build_run_result(
+            run_id=123,
+            trigger="schedule",
+            commit="abc1234",
+            trace_id="trace01",
+            started_at=STARTED,
+            finished_at=FINISHED,
+            accounts=data["accounts"],
+            checkin_results={},
+            redeem_results={},
+            account_uids={},
+            failures=[],
+            exit_code=0,
+        )
+        assert rebuilt["accounts"] == [
+            {"name": "ACC_1", "valid": True, "email_mask": "a****@x.com"}
+        ]
+        assert "secret-cookie" not in json.dumps(rebuilt)
+        assert "secret-token" not in json.dumps(rebuilt)
+
 
 class TestWriteRunResult:
     def test_writes_file_named_by_start_time(self, tmp_path):
         path = write_run_result(_data(), tmp_path)
         assert path is not None
-        assert path.name == result_filename(STARTED)
+        assert path.name == result_filename(STARTED, 123)
         assert json.loads(path.read_text(encoding="utf-8"))["run"]["run_id"] == 123
+
+    def test_same_second_runs_do_not_overwrite_each_other(self, tmp_path):
+        first = write_run_result(_data(), tmp_path)
+        second_data = _data()
+        second_data["run"]["run_id"] = 124
+        second = write_run_result(second_data, tmp_path)
+        assert first is not None and second is not None
+        assert first.name != second.name
+        assert json.loads(first.read_text(encoding="utf-8"))["run"]["run_id"] == 123
+        assert json.loads(second.read_text(encoding="utf-8"))["run"]["run_id"] == 124
+
+    def test_local_run_without_run_id_uses_trace_id(self, tmp_path):
+        data = _data()
+        data["run"]["run_id"] = None
+        path = write_run_result(data, tmp_path)
+        assert path is not None
+        assert path.name == result_filename(STARTED, trace_id="trace01")
 
     def test_unwritable_directory_returns_none(self, tmp_path):
         blocker = tmp_path / "blocker"

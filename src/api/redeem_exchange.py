@@ -164,8 +164,16 @@ async def redeem_codes_for_region(
             if known_failures is not None
             else None
         )
-        if known_entry is not None:
-            known_retcode = int(known_entry["retcode"])
+        # lookup_entry only returns validated entries, but read the
+        # retcode defensively: a malformed entry must never crash the
+        # run — it is treated as "not known" and the code is attempted
+        # normally instead.
+        known_retcode = known_entry.get("retcode") if known_entry else None
+        if (
+            known_entry is not None
+            and isinstance(known_retcode, int)
+            and not isinstance(known_retcode, bool)
+        ):
             known_message = str(known_entry.get("message") or "")
             message = f"{SYSTEM_MESSAGES['REDEEM_SKIPPED_KNOWN']} [{known_retcode}]" + (
                 f" · {known_message}" if known_message else ""

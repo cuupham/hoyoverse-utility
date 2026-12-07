@@ -237,6 +237,39 @@ class TestRedeemCodesForRegion:
         assert result["FRESH"]["success"] is True
 
     @pytest.mark.asyncio
+    async def test_malformed_known_failure_entry_is_attempted_normally(
+        self, mock_session, mock_account, tmp_path
+    ):
+        """A corrupt known-failure entry never crashes the run: the code
+        is attempted normally instead of being skipped."""
+        from src.utils.known_failures import KnownFailuresStore
+
+        store = KnownFailuresStore(tmp_path / "known.json")
+        store.entries["TEST_ACC|gs|asia|USED|-2017"] = "not-a-dict"
+        store.entries["TEST_ACC|gs|asia|BADRET|-2017"] = {
+            "retcode": "-2017",
+            "expires_at": "2027-01-06T02:45:00Z",
+        }
+        with (
+            patch("src.api.redeem_exchange.exchange_cdkey") as mock_exchange,
+            patch("src.api.redeem_exchange.asyncio.sleep"),
+        ):
+            mock_exchange.return_value = {"success": True, "message": "OK"}
+            result = await redeem_codes_for_region(
+                mock_session,
+                mock_account,
+                Game.GENSHIN,
+                "asia",
+                "800000001",
+                ["USED", "BADRET"],
+                known_failures=store,
+            )
+
+        assert mock_exchange.call_count == 2
+        assert result["USED"]["success"] is True
+        assert result["BADRET"]["success"] is True
+
+    @pytest.mark.asyncio
     async def test_redeem_empty_codes_list(self, mock_session, mock_account):
         """Test với list codes rỗng"""
         result = await redeem_codes_for_region(

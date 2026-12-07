@@ -299,6 +299,52 @@ def _run_context() -> tuple[int | None, str, str | None]:
     )
 
 
+def _write_early_run_result(
+    started_at: datetime,
+    accounts: list[Account],
+    failures: list[str],
+    *,
+    validation_masks: dict[str, str | None] | None = None,
+    valid_names: set[str] | None = None,
+) -> None:
+    """Best-effort result file (and job summary) for a run that exits
+    before the main flow finishes.
+
+    Early exits — no accounts, no parseable cookie, validation failed
+    for every account, bad account source — still get a
+    ``results/*.json`` with the right ``exit_code``, so the CI artifact
+    is never silently empty. Writing never changes the exit code.
+    """
+    finished_at = datetime.now(timezone.utc)
+    run_id, trigger, commit = _run_context()
+    masks = validation_masks or {}
+    names = valid_names or set()
+    write_run_result(
+        build_run_result(
+            run_id=run_id,
+            trigger=trigger,
+            commit=commit,
+            trace_id=ctx.trace_id,
+            started_at=started_at,
+            finished_at=finished_at,
+            accounts=[
+                {
+                    "name": acc.name,
+                    "valid": acc.name in names,
+                    "email_mask": masks.get(acc.name),
+                }
+                for acc in accounts
+            ],
+            checkin_results={},
+            redeem_results={},
+            account_uids={},
+            failures=list(failures),
+            exit_code=1,
+        )
+    )
+    write_job_summary({}, failures, ctx.elapsed_seconds)
+
+
 async def main(cli_args: argparse.Namespace | None = None) -> None:
     """Main flow"""
     started_at = datetime.now(timezone.utc)
@@ -306,11 +352,22 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     print_header()
 
     # Bước 1: Đọc accounts (env mặc định; --accounts-from / ACCOUNTS_SOURCE đổi nguồn)
-    env_accounts = load_accounts(
-        cli_args.accounts_from if cli_args is not None else None
-    )
+    try:
+        env_accounts = load_accounts(
+            cli_args.accounts_from if cli_args is not None else None
+        )
+    except ValueError as error:
+        # Bad source spec (e.g. ACCOUNTS_SOURCE=bogus): a clear error,
+        # not a bare traceback — and still a result file for the run.
+        message = f"Nguồn account không hợp lệ: {error}"
+        log_error("SYSTEM", message)
+        _write_early_run_result(started_at, [], [message])
+        sys.exit(1)
     if not env_accounts:
         log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"])
+        _write_early_run_result(
+            started_at, [], [SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"]]
+        )
         sys.exit(1)
 
     accounts: list[Account] = []
@@ -326,6 +383,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     if not accounts:
         display_failures(failures)
         log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_NONE_VALID"])
+        _write_early_run_result(started_at, [], failures)
         sys.exit(1)
 
     known_failures = KnownFailuresStore()
@@ -347,6 +405,13 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         if not valid_accounts:
             display_failures(failures)
             log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_ALL_FAILED"])
+            _write_early_run_result(
+                started_at,
+                accounts,
+                failures,
+                validation_masks=validation.email_masks,
+                valid_names=set(),
+            )
             sys.exit(1)
 
         # Bước 3: Check-in + Fetch data song song
@@ -381,7 +446,11 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     # Session đã đóng: ghi lại lỗi đã-biết rồi mới kết luận exit code.
     # Lưu state không bao giờ được đổi exit code (save() nuốt lỗi I/O).
     known_failures.record_from_results(redeem_results)
-    known_failures.prune({game: set(codes) for game, codes in cdkeys.items()})
+    if any(cdkeys.values()):
+        # Only prune when the fetch actually returned code data. An
+        # all-failed (or empty) fetch must not count its codes as
+        # "absent" — prune() itself also ignores games with no data.
+        known_failures.prune({game: set(codes) for game, codes in cdkeys.items()})
     known_failures.save()
 
     exit_code = 1 if failures else 0
