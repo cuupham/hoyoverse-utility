@@ -17,7 +17,7 @@ If this saves you time, a ⭐ star helps others find it.
 ## Why this tool
 
 - **Bounded async engine** — check-in and read-only fetches use the shared semaphore; redemption preserves sequential code/region order
-- **Multi-account native** — add `ACC_1` … `ACC_4` secrets and you're done; no config files to edit
+- **Multi-account, no names to manage** — paste cookie strings into one `ACCOUNTS_JSON` secret and you're done; each account is identified by the `account_id_v2` already inside its cookie
 - **All 3 games, including Zenless Zone Zero** — some older helpers never added ZZZ
 - **Fork-and-forget** — zero local runtime; GitHub Actions runs it daily
 - **Tested** — unit + integration suite with a CI coverage gate on every push
@@ -27,7 +27,7 @@ The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed
 | | This tool | Typical older helper | Manual |
 |---|---|---|---|
 | Games incl. ZZZ | ✅ | varies | — |
-| Multi-account | ✅ native `ACC_*` | config file | — |
+| Multi-account | ✅ one JSON secret, no names | config file | — |
 | Bounded async requests | ✅ semaphore | varies | — |
 | Setup effort | fork + secrets | fork + config edit | daily login |
 
@@ -38,7 +38,7 @@ The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed
    1. Log in at [HoYoLab](https://www.hoyolab.com), open avatar → *Personal Homepage*
    2. DevTools (F12) → *Network* tab → find request `getGameRecordCard?uid=...`
    3. Copy the full `Cookie:` header value
-3. **Set up the live environment.** In your fork, open *Settings* → *Environments* and create `live`. Under *Deployment branches and tags*, allow only the default branch (normally `main`). Add the cookie as an environment secret named `ACC_1`. Repeat with `ACC_2` through `ACC_4` for more accounts. If you previously added repository-level account secrets, remove those copies after verifying the environment secrets work.
+3. **Set up the live environment.** In your fork, open *Settings* → *Environments* and create `live`. Under *Deployment branches and tags*, allow only the default branch (normally `main`). Add **one** environment secret named `ACCOUNTS_JSON` whose value is a JSON list of cookie strings, e.g. `["<cookie 1>", "<cookie 2>"]`. If you previously added per-account secrets (`ACC_1` …), remove those copies after verifying the new secret works.
 4. **Enable workflows:** GitHub disables workflows on a fresh fork. Open the *Actions* tab and click *I understand my workflows, go ahead and enable them*.
 5. **Run:** *Actions* → *Daily Check-in* → *Run workflow* on the default branch. The workflow is scheduled for **04:45 (UTC+7)** each day.
 6. **Check the report tables** in the run log — done in seconds.
@@ -51,10 +51,26 @@ The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed
 
 | Where you run it | Where the cookies live | Where the results go |
 |---|---|---|
-| GitHub Actions (this repo) | Environment secrets `ACC_1`…`ACC_4` in the `live` environment (`ACCOUNTS_SOURCE=env`, the default) | `results/<timestamp>.json` uploaded as a run artifact; the job summary renders the same data |
-| Local / VPS | A gitignored `.env` file (mode 0600) with `ACC_1=...` lines — run with `ACCOUNTS_SOURCE=dotenv python -m src.main`, or `python -m src.main --accounts-from dotenv:/path/to/.env` | `results/<timestamp>.json` in the working directory |
-| Another CI | That CI's native env vars / secrets, same `ACC_*` names, `ACCOUNTS_SOURCE=env` | `results/<timestamp>.json`; set `RESULTS_DIR` to change the folder |
+| GitHub Actions (this repo) | One environment secret `ACCOUNTS_JSON` (a JSON list of cookie strings) in the `live` environment | `results/<timestamp>.json` uploaded as a run artifact; the job summary renders the same data |
+| Local / VPS | A gitignored `accounts.json` file (mode 0600; copy `accounts.json.example` and replace the strings) or the `ACCOUNTS_JSON` env var with the same JSON | `results/<timestamp>.json` in the working directory |
+| Another CI | That CI's native secret/env var named `ACCOUNTS_JSON`, same JSON list | `results/<timestamp>.json`; set `RESULTS_DIR` to change the folder |
 | An app / website showing results | — (it never touches cookies) | It reads only the `results/*.json` file; no secret is ever written there |
+
+### Adding, rotating, or removing an account
+
+Accounts have no name and no number: each cookie is identified by the `account_id_v2` inside it, shown in logs and results as `account-<account_id_v2>`.
+
+- **Add:** append one cookie string to the JSON list and sync it — locally just edit `accounts.json`; on GitHub Actions, save the list to `accounts.json` and run `gh secret set ACCOUNTS_JSON --body-file accounts.json`. No code, workflow, or PR change is needed.
+- **Rotate (cookie expired, `-100`):** the run log and result file name the account id; replace that one string in the list and sync it the same way.
+- **Remove:** delete that string from the list and sync.
+- **Local legacy setups still work:** if neither `ACCOUNTS_JSON` nor `accounts.json` is present, the loader falls back to the old `ACC_*` env vars (or a `.env` file with `ACCOUNTS_SOURCE=dotenv`). The one-time helper `scripts/migrate_accounts.py` reads `ACC_*` from the environment and prints the JSON list — it never calls `gh` or writes a file:
+  ```bash
+  python scripts/migrate_accounts.py > accounts.json
+  chmod 600 accounts.json
+  gh secret set ACCOUNTS_JSON --body-file accounts.json
+  ```
+
+> ⚠️ **First run after migrating:** the known-failure list (`state/redeem-known-failures.json`) is keyed by account name, and names change from `ACC_1`… to `account-<account_id_v2>`. On the first run after migrating, already-known rejections (`-2017` already used, `-2011` rank requirement) are tried once more and then remembered again under the new name. Later runs skip them as before.
 
 Known redeem failures (`-2017` already used, `-2011` rank requirement) are remembered in `state/redeem-known-failures.json` — gitignored locally, stored in the GitHub Actions cache on CI — so a repeat attempt is skipped instead of re-called and re-failed. See [error_codes.md](requirements/error_codes.md) for which retcodes are remembered and for how long.
 
@@ -78,9 +94,9 @@ Limits: this only covers games that share the same check-in/sign/redeem API shap
 
 ## Account notes and cookie rotation
 
-Cookies have no expiry date written in them, so rotation is manual: replace the secret and update the date. To know *whose* cookie expired, copy `accounts.meta.json.example` to `accounts.meta.json` (gitignored) and fill in `display_name` and `last_rotated` per account. The file holds **no secrets** — only human-readable notes. When a cookie check returns `-100`, the run logs `ACC_x · cookie hết hạn, cần lấy lại (display name · đổi cookie lần cuối YYYY-MM-DD)`.
+Cookies have no expiry date written in them, so rotation is manual: replace the cookie string in `ACCOUNTS_JSON` / `accounts.json` (see above) and update the date. Notes are optional — accounts have no human name by default. If you want a note (e.g. whose cookie it is), copy `accounts.meta.json.example` to `accounts.meta.json` (gitignored) and fill in `display_name` and `last_rotated`, keyed by the account name `account-<account_id_v2>`. The file holds **no secrets** — only human-readable notes. When a cookie check returns `-100`, the run logs `account-<id> · cookie hết hạn, cần lấy lại (display name · đổi cookie lần cuối YYYY-MM-DD)` when a note exists, otherwise just `account-<id> · cookie hết hạn, cần lấy lại`.
 
-A real secret manager / vault (1Password, Doppler, Vault) with automatic rotation is deliberately **not** built in: it only pays off when running for other people or with more than ~10 accounts. Until then, environment secrets / a mode-0600 `.env` file plus `accounts.meta.json` is the documented setup.
+A real secret manager / vault (1Password, Doppler, Vault) with automatic rotation is deliberately **not** built in: it only pays off when running for other people or with more than ~10 accounts. Until then, the single `ACCOUNTS_JSON` secret / a mode-0600 `accounts.json` file plus `accounts.meta.json` is the documented setup.
 
 ## Example output
 
@@ -91,25 +107,25 @@ A real secret manager / vault (1Password, Doppler, Vault) with automatic rotatio
 HOYOLAB AUTO TOOL · 2026-10-16 22:46:20 · trace c1d21ecb
 
 ACCOUNTS  2/2 valid
-  ACC_1  a****@example.com
-  ACC_2  b****@example.com
+  account-111111111  a****@example.com
+  account-222222222  b****@example.com
 
 CHECK-IN
-  Account  GI                 HSR                ZZZ
-  ACC_1    Day 15             Already claimed    Already claimed
-  ACC_2    Already claimed    Already claimed    No character yet
+  Account            GI                 HSR                ZZZ
+  account-111111111  Day 15             Already claimed    Already claimed
+  account-222222222  Already claimed    Already claimed    No character yet
 
 REDEEM
   Genshin Impact: 3 codes [ABC, DEF, XYZ]
 UIDs:
-  ACC_1: Genshin Impact(asia)
-  ACC_2: Genshin Impact(asia, usa)
+  account-111111111: Genshin Impact(asia)
+  account-222222222: Genshin Impact(asia, usa)
 
 [Genshin Impact]
-Account   Region  ABC         DEF         XYZ
-ACC_1     asia    Success     Success     ERROR [-2017] Provider message
-ACC_2     asia    Success     Success     ERROR [-2017] Provider message
-          usa     Success     Success     ERROR [-2017] Provider message
+Account            Region  ABC         DEF         XYZ
+account-111111111  asia    Success     Success     ERROR [-2017] Provider message
+account-222222222  asia    Success     Success     ERROR [-2017] Provider message
+                   usa     Success     Success     ERROR [-2017] Provider message
 
 RESULT  SUCCESS · 5 checked in · 1 no character yet · 0 errors · 4.2s
 ```
@@ -122,7 +138,7 @@ On GitHub Actions each run also publishes the check-in table to the job summary,
 
 ```mermaid
 flowchart TD
-    A[🚀 Start] --> B[📖 Read ACC_* from Env]
+    A[🚀 Start] --> B[📖 Read ACCOUNTS_JSON]
     B --> C{Accounts found?}
     C -->|No| X[❌ Exit]
     C -->|Yes| D[✅ Validate Cookies]
@@ -149,9 +165,9 @@ flowchart TD
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ACC_*` | Cookie strings (`ACC_1`, `ACC_2`, …) | required |
-| `ACCOUNTS_SOURCE` | Where accounts come from: `env`, `dotenv`, or `dotenv:/path/to/.env` (CLI flag `--accounts-from` overrides it) | `env` |
-| `ACCOUNTS_META_PATH` | Optional secret-free account notes file (`display_name`, `last_rotated`) — see `accounts.meta.json.example` | `accounts.meta.json` |
+| `ACCOUNTS_JSON` | JSON list of cookie strings (one GitHub secret / env var); a `{"cookies": [...]}` object is also accepted | — (falls back to `accounts.json`, then legacy `ACC_*`) |
+| `ACCOUNTS_SOURCE` | Where accounts come from: `json`, `json:/path/to/accounts.json`, `env`, `dotenv`, or `dotenv:/path/to/.env` (CLI flag `--accounts-from` overrides it). Unset: JSON first, legacy `ACC_*` as fallback | `json` |
+| `ACCOUNTS_META_PATH` | Optional secret-free account notes file (`display_name`, `last_rotated`), keyed by `account-<account_id_v2>` — see `accounts.meta.json.example` | `accounts.meta.json` |
 | `GAMES_FILE` | Registry file `load_game_registry()` reads instead of `src/games.json` (tests; must still contain every `Game` member) | `src/games.json` |
 | `RESULTS_DIR` | Folder for the per-run JSON result file | `results` |
 | `KNOWN_FAILURES_FILE` | Path of the known redeem-failure state file | `state/redeem-known-failures.json` |
@@ -174,7 +190,7 @@ Runtime settings and defaults are owned by [`src/config.py`](src/config.py):
 
 **Invalid cookie**
 ```
-[✗] ACC_1: Missing required cookies: ['account_id_v2']
+[✗] account-111111111: Missing required cookies: ['account_id_v2']
 ```
 Re-grab the cookie from HoYoLab and make sure it contains `_MHYUUID`, `_HYVUUID`, `cookie_token_v2`, `account_id_v2`.
 
@@ -182,7 +198,7 @@ Re-grab the cookie from HoYoLab and make sure it contains `_MHYUUID`, `_HYVUUID`
 ```
 [SYSTEM] No accounts found in environment variables!
 ```
-Check that secret names match exactly (`ACC_1`, `ACC_2`, …) and re-run the workflow manually.
+Check that the `ACCOUNTS_JSON` secret exists in the `live` environment and holds a JSON list of cookie strings, then re-run the workflow manually.
 
 **Rate limited (429)**
 Wait and re-run later; reduce account count if it persists; limits reset after ~24 h.
@@ -245,7 +261,7 @@ python -m ruff check src tests
 python -m mypy src
 python -m pytest tests/unit tests/integration --cov=src --cov-report=term-missing --cov-fail-under=95
 
-# Live read-only API health tests (need real cookies: ACC_1 env var or tests/auth/.env.ps1; no sign/redeem writes)
+# Live read-only API health tests (need real cookies: ACCOUNTS_JSON env var, accounts.json, or tests/auth/.env.ps1; no sign/redeem writes)
 python -m pytest tests/api_health -m live -v
 ```
 

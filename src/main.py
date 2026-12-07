@@ -283,8 +283,8 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--accounts-from",
         default=None,
         metavar="SPEC",
-        help="Account source: env (default), dotenv or dotenv:/path/to/.env; "
-        "overrides ACCOUNTS_SOURCE",
+        help="Account source: json (default), json:/path/to/accounts.json, "
+        "env, dotenv or dotenv:/path/to/.env; overrides ACCOUNTS_SOURCE",
     )
     return parser.parse_args(argv)
 
