@@ -1,12 +1,1 @@
-{
-  "account-111111111": {
-    "display_name": "Tài khoản chính",
-    "last_rotated": "2026-12-01",
-    "note": "Genshin AR 60, Star Rail, ZZZ"
-  },
-  "account-222222222": {
-    "display_name": "Tài khoản phụ",
-    "last_rotated": "2026-11-20"
-  },
-  "_comment": "Optional, secret-free account metadata. Copy to accounts.meta.json (gitignored) and edit. Keys are account names (account-<account_id_v2>). NEVER put a cookie here — only human-readable notes so a -100 failure can say whose cookie expired and how stale it is. Fields per account are all optional: display_name, last_rotated (YYYY-MM-DD), note."
-}
+{"ACC_1":{"display_name":"Tài khoản chính","last_rotated":"2026-12-01","note":"Genshin AR 60, Star Rail, ZZZ"},"ACC_2":{"display_name":"Tài khoản phụ","last_rotated":"2026-11-20"},"_comment":"Optional, secret-free account metadata. Copy to accounts.meta.json (gitignored) and edit. NEVER put a cookie here — only human-readable notes so a -100 failure can say whose cookie expired and how stale it is. Fields per account are all optional: display_name, last_rotated (YYYY-MM-DD), note."}

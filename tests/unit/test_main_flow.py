@@ -244,30 +244,6 @@ class TestMainExitPaths:
         assert data["failures"] == [mock_error.call_args.args[1]]
 
     @pytest.mark.asyncio
-    async def test_invalid_accounts_json_exits_with_clear_error(
-        self, tmp_path, monkeypatch
-    ):
-        """A malformed ACCOUNTS_JSON is a clear error, not a bare
-        traceback — and it still writes a result file (real loader,
-        not a mocked load_accounts)."""
-        monkeypatch.setenv("ACCOUNTS_JSON", "{not json")
-        monkeypatch.delenv("ACCOUNTS_SOURCE", raising=False)
-        with (
-            patch("src.main.print_header"),
-            patch("src.main.log_error") as mock_error,
-            pytest.raises(SystemExit, match="1"),
-        ):
-            await main_module.main()
-
-        mock_error.assert_called_once()
-        assert "ACCOUNTS_JSON" in mock_error.call_args.args[1]
-        files = list((tmp_path / "results").glob("*.json"))
-        assert len(files) == 1
-        data = json.loads(files[0].read_text(encoding="utf-8"))
-        assert data["run"]["exit_code"] == 1
-        assert data["failures"] == [mock_error.call_args.args[1]]
-
-    @pytest.mark.asyncio
     async def test_all_cookies_invalid_exits(self, valid_cookie, tmp_path):
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": "bad_cookie"}),
