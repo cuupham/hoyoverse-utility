@@ -17,15 +17,6 @@ def valid_cookie():
     return "ltoken_v2=v; ltuid_v2=1; cookie_token_v2=c; account_id_v2=a; _MHYUUID=m; _HYVUUID=h"
 
 
-class TestPrintHeader:
-    def test_prints_header(self):
-        with patch("src.main.log_print") as mock_log:
-            main_module.print_header()
-        first = mock_log.call_args_list[0].args[0]
-        assert "HOYOLAB AUTO TOOL" in first
-        assert main_module.ctx.trace_id in first
-
-
 class TestRunCheckin:
     @pytest.mark.asyncio
     async def test_returns_dict_by_account_name(self, mock_session, mock_accounts):
@@ -173,14 +164,13 @@ class TestRunRedeemForAll:
 
 class TestMainExitPaths:
     async def test_fetch_error_fails_run_and_closes_session(
-        self, mock_account, valid_cookie
+        self, mock_account, valid_cookie, tmp_path
     ):
         session = AsyncMock()
         session.__aenter__.return_value = session
         data = RedemptionData({}, {}, ["CDKeys / Genshin Impact: timeout"])
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
-            patch("src.main.print_header"),
             patch("src.main.create_session", return_value=session),
             patch(
                 "src.main.validate_accounts",
@@ -188,21 +178,23 @@ class TestMainExitPaths:
             ),
             patch("src.main.run_checkin", new=AsyncMock(return_value={})),
             patch("src.main.fetch_redemption_data", new=AsyncMock(return_value=data)),
-            patch("src.main.display_checkin"),
-            patch("src.main.display_redeem") as display,
             patch("src.main.run_redeem_for_all", new=AsyncMock()) as redeem,
             pytest.raises(SystemExit, match="1"),
         ):
             await main_module.main()
-        display.assert_called_once_with({}, {}, data.errors)
         redeem.assert_not_awaited()
         session.__aexit__.assert_awaited_once()
+        # The fetch error lands in the JSON result file, not stdout.
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        result = json.loads(files[0].read_text(encoding="utf-8"))
+        assert result["run"]["exit_code"] == 1
+        assert result["failures"] == ["CDKeys / Genshin Impact: timeout"]
 
     @pytest.mark.asyncio
     async def test_no_env_accounts_exits(self, tmp_path):
         with (
             patch("src.main.load_accounts", return_value={}),
-            patch("src.main.print_header"),
             patch("src.main.log_error"),
             pytest.raises(SystemExit, match="1"),
         ):
@@ -229,7 +221,6 @@ class TestMainExitPaths:
                     "Unknown account source: 'bogus' (expected env|dotenv[:path])"
                 ),
             ),
-            patch("src.main.print_header"),
             patch("src.main.log_error") as mock_error,
             pytest.raises(SystemExit, match="1"),
         ):
@@ -247,7 +238,6 @@ class TestMainExitPaths:
     async def test_all_cookies_invalid_exits(self, valid_cookie, tmp_path):
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": "bad_cookie"}),
-            patch("src.main.print_header"),
             patch("src.main.log_error"),
             pytest.raises(SystemExit, match="1"),
         ):
@@ -267,7 +257,6 @@ class TestMainExitPaths:
 
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
-            patch("src.main.print_header"),
             patch("src.main.log_error"),
             patch("src.main.create_session", return_value=mock_session),
             patch(
@@ -312,7 +301,6 @@ class TestMainExitPaths:
         mock_session.__aenter__.return_value = mock_session
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
-            patch("src.main.print_header"),
             patch("src.main.create_session", return_value=mock_session),
             patch(
                 "src.main.validate_accounts",
@@ -327,8 +315,6 @@ class TestMainExitPaths:
                     {}, {}, ["CDKeys / Genshin Impact: timeout"]
                 ),
             ),
-            patch("src.main.display_checkin"),
-            patch("src.main.display_redeem"),
             pytest.raises(SystemExit, match="1"),
         ):
             await main_module.main()
@@ -346,7 +332,6 @@ class TestMainExitPaths:
 
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
-            patch("src.main.print_header"),
             patch("src.main.create_session", return_value=mock_session),
             patch(
                 "src.main.validate_accounts",
@@ -359,19 +344,16 @@ class TestMainExitPaths:
                 new_callable=AsyncMock,
                 return_value=RedemptionData(empty_cdkeys, {}),
             ),
-            patch("src.main.display_checkin"),
-            patch("src.main.display_redeem"),
             patch("src.main.run_redeem_for_all", new_callable=AsyncMock) as mock_redeem,
-            patch("src.main.log_print"),
         ):
             await main_module.main()
             mock_redeem.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_full_flow_with_codes_and_redeem_results(
-        self, mock_account, valid_cookie
+        self, mock_account, valid_cookie, tmp_path
     ):
-        """Full flow có codes + redeem kết quả → gọi display_redeem_results (cover main.py:148)"""
+        """Full flow có codes + redeem kết quả → redeem chạy, JSON ghi lại."""
         mock_session = AsyncMock()
         mock_session.__aenter__.return_value = mock_session
         cdkeys = {Game.GENSHIN: ["CODE1"], Game.STAR_RAIL: [], Game.ZZZ: []}
@@ -384,7 +366,6 @@ class TestMainExitPaths:
 
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
-            patch("src.main.print_header"),
             patch("src.main.create_session", return_value=mock_session),
             patch(
                 "src.main.validate_accounts",
@@ -397,22 +378,26 @@ class TestMainExitPaths:
                 new_callable=AsyncMock,
                 return_value=RedemptionData(cdkeys, uids),
             ),
-            patch("src.main.display_checkin"),
-            patch("src.main.display_redeem"),
-            patch("src.main.display_redeem_results") as mock_display,
             patch(
                 "src.main.run_redeem_for_all",
                 new_callable=AsyncMock,
                 return_value=redeem_results,
-            ),
-            patch("src.main.log_print"),
+            ) as mock_redeem,
         ):
             await main_module.main()
-            mock_display.assert_called_once_with(redeem_results)
+            mock_redeem.assert_awaited_once()
+
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        data = json.loads(files[0].read_text(encoding="utf-8"))
+        assert data["run"]["exit_code"] == 0
+        assert len(data["redeem"]) == 1
+        assert data["redeem"][0]["code"] == "CODE1"
+        assert data["redeem"][0]["success"] is True
 
     @pytest.mark.asyncio
     async def test_codes_without_matching_uids_is_not_a_failure(
-        self, mock_account, valid_cookie
+        self, mock_account, valid_cookie, tmp_path
     ):
         mock_session = AsyncMock()
         mock_session.__aenter__.return_value = mock_session
@@ -421,7 +406,6 @@ class TestMainExitPaths:
 
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
-            patch("src.main.print_header"),
             patch("src.main.create_session", return_value=mock_session),
             patch(
                 "src.main.validate_accounts",
@@ -434,21 +418,21 @@ class TestMainExitPaths:
                 new_callable=AsyncMock,
                 return_value=RedemptionData(cdkeys, uids),
             ),
-            patch("src.main.display_checkin"),
-            patch("src.main.display_redeem"),
-            patch("src.main.display_redeem_results"),
             patch(
                 "src.main.run_redeem_for_all", new_callable=AsyncMock, return_value={}
             ),
             patch("src.main.log_error") as mock_error,
-            patch("src.main.log_print") as mock_print,
         ):
             await main_module.main()
         mock_error.assert_not_called()
-        assert any(
-            SYSTEM_MESSAGES["REDEEM_NO_ELIGIBLE"] in str(c)
-            for c in mock_print.call_args_list
-        )
+        # No eligible code/game/UID combination: not a failure — the
+        # run exits 0 and the JSON result records no redeem attempts.
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        data = json.loads(files[0].read_text(encoding="utf-8"))
+        assert data["run"]["exit_code"] == 0
+        assert data["redeem"] == []
+        assert data["failures"] == []
 
     @pytest.mark.asyncio
     async def test_only_known_redeem_rejection_exits_zero_and_writes_result(
@@ -483,7 +467,6 @@ class TestMainExitPaths:
 
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
-            patch("src.main.print_header"),
             patch("src.main.create_session", return_value=mock_session),
             patch(
                 "src.main.validate_accounts",
@@ -498,15 +481,11 @@ class TestMainExitPaths:
                 new_callable=AsyncMock,
                 return_value=RedemptionData(cdkeys, uids),
             ),
-            patch("src.main.display_checkin"),
-            patch("src.main.display_redeem"),
-            patch("src.main.display_redeem_results"),
             patch(
                 "src.main.run_redeem_for_all",
                 new_callable=AsyncMock,
                 return_value=redeem_results,
             ),
-            patch("src.main.log_print"),
         ):
             await main_module.main()
 
@@ -667,16 +646,11 @@ class TestValidateAccountsOutput:
             {"valid": True, "email_mask": "v****@example.com", "error": None},
             {"valid": False, "email_mask": None, "error": "expired"},
         ]
-        lines = []
-        with (
-            patch("src.main.check_cookie", side_effect=checks),
-            patch("src.main.log_print", side_effect=lambda m="": lines.append(m)),
-        ):
-            result = await main_module.validate_accounts(mock_session, mock_accounts)
-
         # No ACCOUNTS section is printed anymore (job summary covers it);
         # masked emails stay only in the JSON result file.
-        assert lines == []
+        with patch("src.main.check_cookie", side_effect=checks):
+            result = await main_module.validate_accounts(mock_session, mock_accounts)
+
         assert result.errors == ["ACC_2 · expired"]
 
     @pytest.mark.asyncio
@@ -692,14 +666,9 @@ class TestValidateAccountsOutput:
                 "error": "timeout",
             },
         ]
-        lines = []
-        with (
-            patch("src.main.check_cookie", side_effect=checks),
-            patch("src.main.log_print", side_effect=lambda m="": lines.append(m)),
-        ):
+        with patch("src.main.check_cookie", side_effect=checks):
             result = await main_module.validate_accounts(mock_session, mock_accounts)
 
-        assert lines == []
         assert [acc.name for acc in result.valid_accounts] == ["ACC_1", "ACC_2"]
         assert result.errors == ["ACC_2 · timeout"]
 
@@ -716,10 +685,7 @@ class TestValidateAccountsOutput:
                 "error": "login required",
             },
         ]
-        with (
-            patch("src.main.check_cookie", side_effect=checks),
-            patch("src.main.log_print"),
-        ):
+        with (patch("src.main.check_cookie", side_effect=checks),):
             result = await main_module.validate_accounts(mock_session, mock_accounts)
 
         assert [acc.name for acc in result.valid_accounts] == ["ACC_1"]
@@ -740,10 +706,7 @@ class TestValidateAccountsOutput:
             },
         ]
         metadata = {"ACC_2": {"display_name": "Phụ", "last_rotated": "2026-11-20"}}
-        with (
-            patch("src.main.check_cookie", side_effect=checks),
-            patch("src.main.log_print"),
-        ):
+        with (patch("src.main.check_cookie", side_effect=checks),):
             result = await main_module.validate_accounts(
                 mock_session, mock_accounts, metadata
             )
@@ -757,7 +720,7 @@ class TestValidateAccountsOutput:
 class TestMainReporting:
     @pytest.mark.asyncio
     async def test_failed_run_reports_result_and_writes_summary(
-        self, mock_account, valid_cookie
+        self, mock_account, valid_cookie, tmp_path
     ):
         session = AsyncMock()
         session.__aenter__.return_value = session
@@ -769,7 +732,6 @@ class TestMainReporting:
 
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
-            patch("src.main.print_header"),
             patch("src.main.create_session", return_value=session),
             patch(
                 "src.main.validate_accounts",
@@ -782,14 +744,17 @@ class TestMainReporting:
                 new_callable=AsyncMock,
                 return_value=RedemptionData({game: [] for game in Game}, {}),
             ),
-            patch("src.main.display_checkin"),
-            patch("src.main.display_redeem"),
-            patch("src.main.display_result") as display_result,
             patch("src.main.write_job_summary") as write_summary,
             pytest.raises(SystemExit, match="1"),
         ):
             await main_module.main()
 
-        failures = display_result.call_args.args[1]
+        failures = write_summary.call_args.args[1]
         assert len(failures) == len(Game)
-        assert write_summary.call_args.args[:2] == (results, failures)
+        assert write_summary.call_args.args[0] == results
+        # The same failures land in the JSON result file.
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        data = json.loads(files[0].read_text(encoding="utf-8"))
+        assert data["run"]["exit_code"] == 1
+        assert data["failures"] == failures

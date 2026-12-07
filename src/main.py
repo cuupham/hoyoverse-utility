@@ -28,36 +28,18 @@ from src.models.results import (
     RedemptionData,
     RedemptionResults,
 )
-from src.utils.display import (
-    display_checkin,
-    display_failures,
-    display_redeem,
-    display_redeem_results,
-    display_result,
-)
 from src.utils.environment import (
     account_sort_key,
     load_account_metadata,
     load_accounts,
 )
 from src.utils.known_failures import KnownFailuresStore
-from src.utils.logger import ctx, log_error, log_print
+from src.utils.logger import ctx, log_error
 from src.utils.result_file import build_run_result, write_run_result
 from src.utils.summary import write_job_summary
-from src.utils.timekeeping import TZ
 
 if TYPE_CHECKING:
     import aiohttp
-
-
-def print_header() -> None:
-    """In header của tool."""
-    log_print(
-        SYSTEM_MESSAGES["HEADER"].format(
-            time=datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"), trace=ctx.trace_id
-        )
-    )
-    log_print()
 
 
 async def validate_accounts(
@@ -333,7 +315,6 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     """Main flow"""
     started_at = datetime.now(timezone.utc)
     ctx.reset_timer()
-    print_header()
 
     # Bước 1: Đọc accounts (env mặc định; --accounts-from / ACCOUNTS_SOURCE đổi nguồn)
     try:
@@ -365,7 +346,6 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
             failures.append(f"{name} · {error}")
 
     if not accounts:
-        display_failures(failures)
         log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_NONE_VALID"])
         _write_early_run_result(started_at, [], failures)
         sys.exit(1)
@@ -387,7 +367,6 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         valid_names = {acc.name for acc in valid_accounts}
         failures += validation.errors
         if not valid_accounts:
-            display_failures(failures)
             log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_ALL_FAILED"])
             _write_early_run_result(
                 started_at,
@@ -398,19 +377,16 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
             )
             sys.exit(1)
 
-        # Bước 3: Check-in + Fetch data song song
+        # Check-in + Fetch data song song
         checkin_results, redemption_data = await asyncio.gather(
             run_checkin(session, valid_accounts),
             fetch_redemption_data(session, valid_accounts),
         )
 
-        # Hiển thị checkin ngay (không đợi redeem)
-        display_checkin(checkin_results)
         failures += _checkin_failures(checkin_results)
 
         # Bước 4: Redeem (dựa trên dữ liệu đã fetch)
         cdkeys, account_uids = redemption_data.cdkeys, redemption_data.account_uids
-        display_redeem(cdkeys, account_uids, redemption_data.errors)
         failures += redemption_data.errors
 
         if any(cdkeys.values()):
@@ -422,10 +398,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
                 known_failures=known_failures,
             )
             if redeem_results:
-                display_redeem_results(redeem_results)
                 failures += _redeem_failures(redeem_results)
-            else:
-                log_print(SYSTEM_MESSAGES["REDEEM_NO_ELIGIBLE"])
 
     # Session đã đóng: ghi lại lỗi đã-biết rồi mới kết luận exit code.
     # Lưu state không bao giờ được đổi exit code (save() nuốt lỗi I/O).
@@ -464,7 +437,6 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     # Ghi file kết quả không được đổi exit code (write_run_result nuốt lỗi I/O).
     write_run_result(result_data)
 
-    display_result(checkin_results, failures, ctx.elapsed_seconds)
     write_job_summary(checkin_results, failures, ctx.elapsed_seconds, redeem_results)
     if exit_code:
         sys.exit(1)

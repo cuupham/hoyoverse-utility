@@ -59,9 +59,6 @@ class TestIntegrationFlow:
             ),
             patch("src.main.run_checkin", side_effect=checkin),
             patch("src.main.fetch_redemption_data", side_effect=fetch),
-            patch("src.main.display_checkin"),
-            patch("src.main.display_redeem"),
-            patch("src.main.log_print"),
         ):
             await asyncio.wait_for(main_module.main(), timeout=2)
         assert checkin_started.is_set() and fetch_started.is_set()
@@ -99,14 +96,9 @@ class TestIntegrationFlow:
         mock_fetch_data.return_value = RedemptionData({}, {})
         mock_run_redeem.return_value = {}
 
-        with (
-            patch("src.main.display_checkin"),
-            patch("src.main.display_redeem"),
-            patch("src.main.display_redeem_results"),
-        ):
-            await main_module.main()
+        await main_module.main()
 
-            mock_get_env.assert_called_once()
-            mock_validate.assert_called_once()
-            mock_run_checkin.assert_called_once()
-            mock_fetch_data.assert_called_once()
+        mock_get_env.assert_called_once()
+        mock_validate.assert_called_once()
+        mock_run_checkin.assert_called_once()
+        mock_fetch_data.assert_called_once()
