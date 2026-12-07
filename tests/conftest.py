@@ -40,8 +40,13 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest.fixture(autouse=True)
 def isolate_ci_environment(monkeypatch):
-    """Tests run on GitHub Actions too; they must not write to its job summary."""
+    """Tests run on GitHub Actions too; they must not write to its job summary,
+    and must not leak CI metadata (run id / event / SHA) into result files."""
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
+    monkeypatch.delenv("GITHUB_SHA", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
 
 
 @pytest.fixture(autouse=True)
