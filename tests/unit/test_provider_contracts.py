@@ -1,6 +1,7 @@
 """Regression cases for provider contract handling; no live requests."""
 
 import asyncio
+import dataclasses
 import json
 import runpy
 from datetime import datetime, timedelta, timezone
@@ -22,7 +23,7 @@ from src.api.client import (
 )
 from src.api.redeem_exchange import exchange_cdkey, redeem_codes_for_region
 from src.api.redeem_fetch import fetch_all_uids, fetch_cdkeys
-from src.config import REDEEM_DELAY_SECONDS, STATUS_ERROR, URLS
+from src.config import REDEEM_DELAY_SECONDS, STATUS_ERROR
 from src.models.account import Account
 from src.models.game import Game
 from src.models.results import ProviderResult
@@ -185,11 +186,14 @@ async def test_unconfirmed_sign_is_reported_unknown(mock_account, error_kind):
 
 
 def test_activity_urls_use_configured_provider_host():
-    for group in ("checkin_info", "checkin_sign"):
-        assert all(
-            url.startswith("https://sg-act-public-api.hoyolab.com/")
-            for url in URLS[group].values()
+    for game in Game:
+        assert game.value.checkin_info_url.startswith(
+            "https://sg-act-public-api.hoyolab.com/"
         )
+        assert game.value.checkin_sign_url.startswith(
+            "https://sg-act-public-api.hoyolab.com/"
+        )
+        assert game.value.redeem_url.startswith("https://public-operation-")
 
 
 def test_empty_credentials_rejected():
@@ -245,7 +249,12 @@ async def test_redeem_disconnect_sends_once_and_reports_unknown(
     app = web.Application()
     app.router.add_get("/redeem", redeem)
     async with TestServer(app) as server, create_session() as session:
-        monkeypatch.setitem(URLS["redeem"], "gs", str(server.make_url("/redeem")))
+        # Redeem URLs live on GameInfo now (frozen); point Genshin at the
+        # local server by swapping its registry value for this test only.
+        patched = dataclasses.replace(
+            Game.GENSHIN.value, redeem_url=str(server.make_url("/redeem"))
+        )
+        monkeypatch.setattr(Game.GENSHIN, "_value_", patched)
         result = await exchange_cdkey(
             session, mock_account, Game.GENSHIN, "asia", "000000", "CODE"
         )

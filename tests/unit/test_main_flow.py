@@ -623,6 +623,35 @@ class TestValidateAccountsOutput:
 
         assert [acc.name for acc in result.valid_accounts] == ["ACC_1"]
 
+    @pytest.mark.asyncio
+    async def test_expired_cookie_error_names_account_and_rotation(
+        self, mock_session, mock_accounts
+    ):
+        """-100: the error says the cookie expired and, when metadata is
+        known, whose account it is and when it was last rotated."""
+        checks = [
+            {"valid": True, "email_mask": "v****@example.com", "error": None},
+            {
+                "valid": False,
+                "status": "invalid_credentials",
+                "email_mask": None,
+                "error": "cookie hết hạn, cần lấy lại",
+            },
+        ]
+        metadata = {"ACC_2": {"display_name": "Phụ", "last_rotated": "2026-11-20"}}
+        with (
+            patch("src.main.check_cookie", side_effect=checks),
+            patch("src.main.log_print"),
+        ):
+            result = await main_module.validate_accounts(
+                mock_session, mock_accounts, metadata
+            )
+
+        assert [acc.name for acc in result.valid_accounts] == ["ACC_1"]
+        assert result.errors == [
+            "ACC_2 · cookie hết hạn, cần lấy lại (Phụ · đổi cookie lần cuối 2026-11-20)"
+        ]
+
 
 class TestMainReporting:
     @pytest.mark.asyncio

@@ -16,7 +16,6 @@ from src.config import (
     REDEEM_LANG,
     REDEEM_MAX_COOLDOWN_SECONDS,
     SYSTEM_MESSAGES,
-    URLS,
 )
 from src.models.account import Account
 from src.models.game import REGIONS, Game
@@ -98,7 +97,7 @@ async def exchange_cdkey(
     }
     result = await request_json(
         session,
-        URLS["redeem"][game_info.code],
+        game_info.redeem_url,
         headers,
         params=params,
         retry=False,

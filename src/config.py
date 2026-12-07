@@ -1,7 +1,5 @@
 """Centralized configuration - Tất cả constants và settings"""
 
-from typing import TypedDict
-
 # ==================== COMMON HEADERS ====================
 COMMON_HEADERS = {
     "accept": "application/json, text/plain, */*",
@@ -27,46 +25,18 @@ ORIGINS = {
 
 
 # ==================== API URLs ====================
-# Typed endpoint groups keep shared and per-game routes distinct.
-class GameEndpoints(TypedDict):
-    gs: str
-    sr: str
-    zzz: str
-
-
-class ApiUrls(TypedDict):
-    check_cookie: str
-    checkin_info: GameEndpoints
-    checkin_sign: GameEndpoints
-    fetch_cdkeys: str
-    fetch_uid: str
-    redeem: GameEndpoints
-
-
-URLS: ApiUrls = {
+# Only endpoints shared by every game live here. Per-game endpoints
+# (check-in info/sign, redeem) live with the game in src/games.json and
+# are read off GameInfo — see src/models/game.py. That keeps one source
+# of truth per game and makes a missing URL a loud registry error at
+# import time instead of a KeyError mid-run.
+URLS: dict[str, str] = {
     # Cookie validation
     "check_cookie": "https://bbs-api-os.hoyolab.com/community/misc/wapi/account/user_brief_info",
-    # Check-in
-    "checkin_info": {
-        "gs": "https://sg-act-public-api.hoyolab.com/event/sol/info",
-        "sr": "https://sg-act-public-api.hoyolab.com/event/luna/hkrpg/os/info",
-        "zzz": "https://sg-act-public-api.hoyolab.com/event/luna/zzz/os/info",
-    },
-    "checkin_sign": {
-        "gs": "https://sg-act-public-api.hoyolab.com/event/sol/sign",
-        "sr": "https://sg-act-public-api.hoyolab.com/event/luna/hkrpg/os/sign",
-        "zzz": "https://sg-act-public-api.hoyolab.com/event/luna/zzz/os/sign",
-    },
     # CDKeys
     "fetch_cdkeys": "https://bbs-api-os.hoyolab.com/community/painter/wapi/circle/channel/guide/material",
     # UID
     "fetch_uid": "https://api-account-os.hoyolab.com/binding/api/getUserGameRolesByLtoken",
-    # Redeem
-    "redeem": {
-        "gs": "https://public-operation-hk4e.hoyolab.com/common/apicdkey/api/webExchangeCdkeyHyl",
-        "sr": "https://public-operation-hkrpg.hoyolab.com/common/apicdkey/api/webExchangeCdkeyHyl",
-        "zzz": "https://public-operation-nap.hoyolab.com/common/apicdkey/api/webExchangeCdkeyHyl",
-    },
 }
 
 # ==================== SETTINGS ====================

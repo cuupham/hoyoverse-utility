@@ -25,6 +25,12 @@ from typing import Protocol
 ACCOUNTS_SOURCE_ENV = "ACCOUNTS_SOURCE"
 DEFAULT_DOTENV_PATH = ".env"
 
+# Optional, secret-free account metadata (display name, last cookie
+# rotation). Never contains a cookie. See accounts.meta.json.example.
+DEFAULT_ACCOUNT_METADATA_PATH = "accounts.meta.json"
+ACCOUNT_METADATA_PATH_ENV = "ACCOUNTS_META_PATH"
+_ACCOUNT_METADATA_FIELDS = ("display_name", "last_rotated", "note")
+
 _ACCOUNT_KEY = re.compile(r"^(ACC_[A-Za-z0-9_]+)\s*=\s*(.*)$")
 _EXPORT_PREFIX = re.compile(r"^export\s+", re.IGNORECASE)
 
@@ -119,6 +125,48 @@ def parse_account_source(spec: str | None) -> AccountSource:
     if kind == "dotenv":
         return DotEnvAccountSource(path.strip() or None)
     raise ValueError(f"Unknown account source: {raw!r} (expected env|dotenv[:path])")
+
+
+def load_account_metadata(
+    path: str | Path | None = None,
+) -> dict[str, dict[str, str]]:
+    """Load optional account metadata: ``{name: {display_name, last_rotated, note}}``.
+
+    The file holds no secrets — only human-readable notes about a cookie
+    (whose it is, when it was last rotated), so a ``-100`` failure can say
+    which account needs a fresh cookie and how stale it is. A missing or
+    unreadable file loads as empty; malformed entries are skipped, so a
+    bad optional file never breaks a run. Override the path with
+    ``ACCOUNTS_META_PATH``.
+    """
+    resolved = (
+        Path(path)
+        if path is not None
+        else Path(
+            os.environ.get(ACCOUNT_METADATA_PATH_ENV, "")
+            or DEFAULT_ACCOUNT_METADATA_PATH
+        )
+    )
+    try:
+        import json
+
+        raw = json.loads(resolved.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    metadata: dict[str, dict[str, str]] = {}
+    for name, entry in raw.items():
+        if not isinstance(name, str) or not isinstance(entry, dict):
+            continue
+        clean = {
+            field: value
+            for field in _ACCOUNT_METADATA_FIELDS
+            if isinstance((value := entry.get(field)), str) and value.strip()
+        }
+        if clean:
+            metadata[name] = clean
+    return metadata
 
 
 def load_accounts(spec: str | AccountSource | None = None) -> dict[str, str]:

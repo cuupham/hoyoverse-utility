@@ -64,6 +64,24 @@ Known redeem failures (`-2017` already used, `-2011` rank requirement) are remem
 | Honkai: Star Rail | ✅ | ✅ |
 | Zenless Zone Zero | ✅ | ✅ |
 
+## Adding a game
+
+All game metadata lives in one data file, [`src/games.json`](src/games.json) — identifiers (`code`, `game_id`, `act_id`, `game_biz`, `sign_game`), the three endpoint URLs, the region map, and the sign variant (`sign_lang_in_query`: Genshin sends `lang` in the query string, Star Rail/ZZZ send it in the body).
+
+1. Add one entry to `src/games.json` (copy an existing entry; every field is required except `page_type` and `sign_lang_in_query`).
+2. Add one member line to the `Game` enum in [`src/models/game.py`](src/models/game.py) — mypy strict needs members it can see, so the enum itself is not built dynamically. No other `src/` change is needed.
+3. Add a case to `tests/unit/test_game_registry.py` for the new game.
+
+Removing a game is the reverse: delete its JSON entry and its enum member. A bad entry fails at import with the game and field named (`ValueError`), never with a `KeyError` mid-run. The loader is `load_game_registry()` in `src/models/game.py`; set `GAMES_FILE` to load a different registry file.
+
+Limits: this only covers games that share the same check-in/sign/redeem API shape. A game with a different sign flow or API needs code in `src/api/request_builder.py` / the API adapters, not just a JSON entry.
+
+## Account notes and cookie rotation
+
+Cookies have no expiry date written in them, so rotation is manual: replace the secret and update the date. To know *whose* cookie expired, copy `accounts.meta.json.example` to `accounts.meta.json` (gitignored) and fill in `display_name` and `last_rotated` per account. The file holds **no secrets** — only human-readable notes. When a cookie check returns `-100`, the run logs `ACC_x · cookie hết hạn, cần lấy lại (display name · đổi cookie lần cuối YYYY-MM-DD)`.
+
+A real secret manager / vault (1Password, Doppler, Vault) with automatic rotation is deliberately **not** built in: it only pays off when running for other people or with more than ~10 accounts. Until then, environment secrets / a mode-0600 `.env` file plus `accounts.meta.json` is the documented setup.
+
 ## Example output
 
 <details>
@@ -133,6 +151,8 @@ flowchart TD
 |----------|-------------|---------|
 | `ACC_*` | Cookie strings (`ACC_1`, `ACC_2`, …) | required |
 | `ACCOUNTS_SOURCE` | Where accounts come from: `env`, `dotenv`, or `dotenv:/path/to/.env` (CLI flag `--accounts-from` overrides it) | `env` |
+| `ACCOUNTS_META_PATH` | Optional secret-free account notes file (`display_name`, `last_rotated`) — see `accounts.meta.json.example` | `accounts.meta.json` |
+| `GAMES_FILE` | Registry file `load_game_registry()` reads instead of `src/games.json` (tests; must still contain every `Game` member) | `src/games.json` |
 | `RESULTS_DIR` | Folder for the per-run JSON result file | `results` |
 | `KNOWN_FAILURES_FILE` | Path of the known redeem-failure state file | `state/redeem-known-failures.json` |
 | `DEBUG` | Enable debug-level logging | `""` |

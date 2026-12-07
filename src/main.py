@@ -38,7 +38,11 @@ from src.utils.display import (
     display_redeem_results,
     display_result,
 )
-from src.utils.environment import account_sort_key, load_accounts
+from src.utils.environment import (
+    account_sort_key,
+    load_account_metadata,
+    load_accounts,
+)
 from src.utils.known_failures import KnownFailuresStore
 from src.utils.logger import ctx, log_error, log_print
 from src.utils.result_file import build_run_result, write_run_result
@@ -62,13 +66,18 @@ def print_header() -> None:
 async def validate_accounts(
     session: aiohttp.ClientSession,
     accounts: list[Account],
+    metadata: dict[str, dict[str, str]] | None = None,
 ) -> AccountValidationResult:
     """Validate tất cả cookies song song.
 
     Cookie hỏng thật (invalid_credentials) bị loại. Khi chỉ không kiểm tra được
     (mạng/5xx/timeout) account vẫn được chạy tiếp: check-in tự phát hiện cookie
     hỏng, còn bỏ qua sẽ làm mất cả ngày điểm danh. Lỗi vẫn được báo (exit 1).
+    ``metadata`` (từ accounts.meta.json) chỉ thêm ghi chú con người đọc được
+    vào lỗi cookie hết hạn — tên hiển thị, lần đổi cookie cuối — không chứa
+    secret và không đổi hành vi.
     """
+    meta = metadata or {}
     tasks = [check_cookie(session, acc) for acc in accounts]
     results = await asyncio.gather(*tasks)
 
@@ -85,7 +94,26 @@ async def validate_accounts(
             verified += 1
             detail = result["email_mask"]
         else:
-            errors.append(f"{acc.name} · {result['error']}")
+            error_text = result["error"] or SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"]
+            if result.get("status") == "invalid_credentials":
+                # check_cookie already says the cookie is expired; add the
+                # human note (whose account, last rotation) when known.
+                note = meta.get(acc.name, {})
+                hint = " · ".join(
+                    part
+                    for part in (
+                        note.get("display_name", ""),
+                        (
+                            f"đổi cookie lần cuối {note['last_rotated']}"
+                            if note.get("last_rotated")
+                            else ""
+                        ),
+                    )
+                    if part
+                )
+                if hint:
+                    error_text = f"{error_text} ({hint})"
+            errors.append(f"{acc.name} · {error_text}")
             if result.get("status") == "check_failed":
                 valid_accounts.append(acc)
                 detail = STATUS_UNVERIFIED
@@ -311,7 +339,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
 
     async with create_session() as session:
         # Bước 2: Validate cookies
-        validation = await validate_accounts(session, accounts)
+        validation = await validate_accounts(session, accounts, load_account_metadata())
         valid_accounts = validation.valid_accounts
         validation_masks = validation.email_masks
         valid_names = {acc.name for acc in valid_accounts}
