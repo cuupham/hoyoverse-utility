@@ -128,7 +128,7 @@ async def test_run_outcome_fails_on_redeem_rejections_and_operational_errors(
     with (
         patch.object(
             app,
-            "get_accounts_from_env",
+            "load_accounts",
             return_value={mock_account.name: mock_account.cookie_str},
         ),
         patch.object(app, "create_session", return_value=session),
@@ -203,6 +203,28 @@ def test_local_account_loader_reads_only_explicit_fallback(mock_account, tmp_pat
     assert accounts[0].cookie_str == mock_account.cookie_str
 
 
+def test_local_account_loader_reads_sh_fallback(mock_account, tmp_path):
+    sh_file = tmp_path / ".env.sh"
+    sh_file.write_text(f"ACC_1='{mock_account.cookie_str}'\n", encoding="utf-8")
+    with patch("tests.support.accounts.get_accounts_from_env", return_value={}):
+        accounts = load_live_accounts(tmp_path / ".env.ps1", sh_file)
+    assert accounts[0].cookie_str == mock_account.cookie_str
+
+
+def test_local_account_loader_rejects_duplicate_across_fallbacks(
+    mock_account, tmp_path
+):
+    ps1 = tmp_path / ".env.ps1"
+    ps1.write_text(f'$env:ACC_1 = "{mock_account.cookie_str}"', encoding="utf-8")
+    sh_file = tmp_path / ".env.sh"
+    sh_file.write_text(f"ACC_1='{mock_account.cookie_str}'\n", encoding="utf-8")
+    with (
+        patch("tests.support.accounts.get_accounts_from_env", return_value={}),
+        pytest.raises(ValueError, match="Duplicate account configuration"),
+    ):
+        load_live_accounts(ps1, sh_file)
+
+
 def test_debug_help_works_outside_repository_without_credentials(tmp_path):
     script = Path(__file__).resolve().parents[1] / "scripts" / "debug_checkin_info.py"
     result = subprocess.run(
@@ -232,4 +254,6 @@ async def test_missing_characters_do_not_block_other_eligible_games(mock_account
     ) as redeem:
         results = await app.run_redeem_for_all(None, [mock_account], cdkeys, uids)
     assert results[mock_account.name][Game.GENSHIN]["asia"]["GENSHIN_CODE"]["success"]
-    redeem.assert_awaited_once_with(None, mock_account, cdkeys, uids[mock_account.name])
+    redeem.assert_awaited_once_with(
+        None, mock_account, cdkeys, uids[mock_account.name], known_failures=None
+    )

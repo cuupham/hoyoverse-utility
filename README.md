@@ -47,7 +47,16 @@ The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed
 
 > 🔐 Your cookie lives only in encrypted [GitHub Secrets](https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions) and is sent exclusively to official HoYoLAB API endpoints. Never paste cookies into issues or logs.
 
-## Supported games
+## Where accounts and results live
+
+| Where you run it | Where the cookies live | Where the results go |
+|---|---|---|
+| GitHub Actions (this repo) | Environment secrets `ACC_1`…`ACC_4` in the `live` environment (`ACCOUNTS_SOURCE=env`, the default) | `results/<timestamp>.json` uploaded as a run artifact; the job summary renders the same data |
+| Local / VPS | A gitignored `.env` file (mode 0600) with `ACC_1=...` lines — run with `ACCOUNTS_SOURCE=dotenv python -m src.main`, or `python -m src.main --accounts-from dotenv:/path/to/.env` | `results/<timestamp>.json` in the working directory |
+| Another CI | That CI's native env vars / secrets, same `ACC_*` names, `ACCOUNTS_SOURCE=env` | `results/<timestamp>.json`; set `RESULTS_DIR` to change the folder |
+| An app / website showing results | — (it never touches cookies) | It reads only the `results/*.json` file; no secret is ever written there |
+
+Known redeem failures (`-2017` already used, `-2011` rank requirement) are remembered in `state/redeem-known-failures.json` — gitignored locally, stored in the GitHub Actions cache on CI — so a repeat attempt is skipped instead of re-called and re-failed. See [error_codes.md](requirements/error_codes.md) for which retcodes are remembered and for how long.
 
 | Game | Check-in | Redeem |
 |------|----------|--------|
@@ -123,6 +132,9 @@ flowchart TD
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `ACC_*` | Cookie strings (`ACC_1`, `ACC_2`, …) | required |
+| `ACCOUNTS_SOURCE` | Where accounts come from: `env`, `dotenv`, or `dotenv:/path/to/.env` (CLI flag `--accounts-from` overrides it) | `env` |
+| `RESULTS_DIR` | Folder for the per-run JSON result file | `results` |
+| `KNOWN_FAILURES_FILE` | Path of the known redeem-failure state file | `state/redeem-known-failures.json` |
 | `DEBUG` | Enable debug-level logging | `""` |
 
 Runtime settings and defaults are owned by [`src/config.py`](src/config.py):
@@ -219,7 +231,7 @@ python -m pytest tests/api_health -m live -v
 
 This repository is a CLI application. `src/api/` contains outbound HoYoLAB clients; it does not host a web API or frontend. See the [architecture](requirements/architecture.md) for module ownership.
 
-A run exits with code 1 for account-validation failures, unrecovered fetch errors, check-in failures/challenges, redemption transport/schema errors, provider-level redemption rejections (including used, expired or otherwise rejected codes), unconfirmed check-in/redeem outcomes, or codes with no eligible code/game/UID combination anywhere in the run. Healthy independent work finishes first. A known no-character result remains reported without failing an otherwise healthy run. Cookie-check outages are reported separately from invalid credentials.
+A run exits with code 1 for account-validation failures, unrecovered fetch errors, check-in failures/challenges, redemption transport/schema errors, unconfirmed check-in/redeem outcomes, other provider-level redemption rejections (expired/invalid codes, dead credentials, or a rejection with no retcode), or codes with no eligible code/game/UID combination anywhere in the run. Healthy independent work finishes first. A known no-character result remains reported without failing an otherwise healthy run, as do the known redemption rejections `-2017` (already used) and `-2011` (rank requirement) — they are reported in the log, job summary and `results/*.json`, and may be skipped entirely from the known-failure list on later runs. Cookie-check outages are reported separately from invalid credentials.
 
 The optional read-only diagnostic uses the same credential loader and production wrappers, without printing account IDs or UIDs:
 

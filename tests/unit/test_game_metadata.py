@@ -14,6 +14,15 @@ class TestGameModel:
         assert zzz.page_type == "46"
         assert zzz.game_id == "8"
 
+    def test_sign_lang_variant_lives_in_game_info(self):
+        """Genshin sends lang in the query; the others in the body —
+        driven by GameInfo, not by `game is Game.GENSHIN` branches."""
+        from src.models.game import Game
+
+        assert Game.GENSHIN.value.sign_lang_in_query is True
+        assert Game.STAR_RAIL.value.sign_lang_in_query is False
+        assert Game.ZZZ.value.sign_lang_in_query is False
+
     def test_build_page_info_serialization(self):
         """Test cơ chế sinh page_info JSON đúng format stealth"""
         import json

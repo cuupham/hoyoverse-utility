@@ -58,6 +58,47 @@ class TestBuildSummary:
     def test_no_table_without_results(self):
         assert "| Account" not in build_summary({}, [], 1.0)
 
+    def test_redeem_section_is_full_and_counts_skips(self):
+        redeem = {
+            "ACC_1": {
+                Game.GENSHIN: {
+                    "asia": {
+                        "CODE1": {"success": True, "message": "ok"},
+                        "USED": {
+                            "success": False,
+                            "message": "This Redemption Code is already in use",
+                            "retcode": -2017,
+                            "error_kind": "provider",
+                            "skipped_known_failure": True,
+                        },
+                    }
+                }
+            }
+        }
+        summary = build_summary(RESULTS, [], 1.0, redeem)
+        assert "### Redeem" in summary
+        assert "This Redemption Code is already in use" in summary
+        assert "1 lượt bỏ qua" in summary
+        assert "| ACC_1 | Genshin Impact | asia | USED |" in summary
+
+    def test_redeem_cells_cannot_break_table(self):
+        redeem = {
+            "ACC_1": {
+                Game.GENSHIN: {
+                    "asia": {
+                        "CODE1": {
+                            "success": False,
+                            "message": "a|b",
+                            "retcode": -1,
+                        }
+                    }
+                }
+            }
+        }
+        summary = build_summary(RESULTS, [], 1.0, redeem)
+        row = next(line for line in summary.splitlines() if "CODE1" in line)
+        assert row.count("|") == 6
+
 
 class TestWriteJobSummary:
     def test_appends_to_summary_file(self, tmp_path, monkeypatch):

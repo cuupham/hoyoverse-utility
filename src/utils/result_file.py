@@ -1,0 +1,159 @@
+"""Per-run result file: the single machine-readable source of truth
+for a run's outcome, for any display platform to consume later.
+
+One JSON file per run, ``results/<started-at-UTC>.json`` (overridable
+with ``RESULTS_DIR``). Markdown summaries and log tables are views
+rendered from this data, not the data itself.
+
+Safety: the file contains only account *names*, masked emails, game
+UIDs and public redeem codes. It never contains cookies, tokens,
+``account_id_v2`` or full email addresses. Writing the file must never
+change the run's exit code, so :func:`write_run_result` returns
+``None`` instead of raising.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from src.models.game import Game
+from src.models.results import CheckinResults, RedeemResult, RedemptionResults
+
+SCHEMA_VERSION = 1
+RESULTS_DIR_ENV = "RESULTS_DIR"
+DEFAULT_RESULTS_DIR = "results"
+
+
+def resolve_results_dir() -> Path:
+    return Path(os.environ.get(RESULTS_DIR_ENV) or DEFAULT_RESULTS_DIR)
+
+
+def result_filename(started_at: datetime) -> str:
+    return started_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ.json")
+
+
+def _redeem_status(result: RedeemResult) -> str:
+    if result.get("skipped_known_failure"):
+        return "skipped_known_failure"
+    if result.get("success"):
+        return "success"
+    if result.get("outcome_unknown"):
+        return "unknown"
+    return "failed"
+
+
+def build_run_result(
+    *,
+    run_id: int | None,
+    trigger: str,
+    commit: str | None,
+    trace_id: str,
+    started_at: datetime,
+    finished_at: datetime,
+    accounts: list[dict[str, Any]],
+    checkin_results: CheckinResults,
+    redeem_results: RedemptionResults,
+    account_uids: dict[str, dict[Game, dict[str, str]]],
+    failures: list[str],
+    exit_code: int,
+) -> dict[str, Any]:
+    """Assemble the run document from the in-memory typed results."""
+    checkin: list[dict[str, Any]] = [
+        {
+            "account": account,
+            "game": game.value.code,
+            "game_name": game.value.name,
+            "status": result["status"],
+            "day": result.get("day"),
+            "success": bool(result.get("success")),
+            "retcode": result.get("retcode"),
+            "message": result.get("message", ""),
+        }
+        for account, games in checkin_results.items()
+        for game, result in games.items()
+    ]
+    redeem: list[dict[str, Any]] = [
+        {
+            "account": account,
+            "game": game.value.code,
+            "game_name": game.value.name,
+            "region": region,
+            "uid": account_uids.get(account, {}).get(game, {}).get(region),
+            "code": code,
+            "status": _redeem_status(result),
+            "success": bool(result.get("success")),
+            "retcode": result.get("retcode"),
+            "error_kind": result.get("error_kind"),
+            "outcome_unknown": bool(result.get("outcome_unknown")),
+            "skipped_known_failure": bool(result.get("skipped_known_failure")),
+            "message": result.get("message", ""),
+        }
+        for account, games in redeem_results.items()
+        for game, regions in games.items()
+        for region, codes in regions.items()
+        for code, result in codes.items()
+    ]
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "run": {
+            "run_id": run_id,
+            "started_at": started_at.astimezone(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "finished_at": finished_at.astimezone(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "duration_seconds": round((finished_at - started_at).total_seconds(), 1),
+            "trace_id": trace_id,
+            "trigger": trigger,
+            "commit": commit,
+            "exit_code": exit_code,
+        },
+        "accounts": accounts,
+        "checkin": checkin,
+        "redeem": redeem,
+        "failures": list(failures),
+        "summary": {
+            "checkin_ok": sum(
+                entry["status"] in {"claimed", "already_claimed"} for entry in checkin
+            ),
+            "checkin_no_character": sum(
+                entry["status"] == "no_character" for entry in checkin
+            ),
+            "redeem_ok": sum(entry["status"] == "success" for entry in redeem),
+            "redeem_failed": sum(
+                entry["status"] in {"failed", "unknown"} for entry in redeem
+            ),
+            "redeem_skipped_known": sum(
+                entry["status"] == "skipped_known_failure" for entry in redeem
+            ),
+        },
+    }
+
+
+def write_run_result(
+    data: dict[str, Any],
+    directory: Path | None = None,
+) -> Path | None:
+    """Write one run file; returns its path, or None on any I/O error."""
+    started_at = data.get("run", {}).get("started_at", "")
+    filename = (
+        started_at.replace(":", "-") + ".json"
+        if isinstance(started_at, str) and started_at
+        else result_filename(datetime.now(timezone.utc))
+    )
+    directory = directory or resolve_results_dir()
+    path = directory / filename
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        return None
+    return path

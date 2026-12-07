@@ -49,7 +49,7 @@ class TestIntegrationFlow:
         session.__aenter__.return_value = session
         with (
             patch(
-                "src.main.get_accounts_from_env",
+                "src.main.load_accounts",
                 return_value={mock_account.name: mock_account.cookie_str},
             ),
             patch("src.main.create_session", return_value=session),
@@ -69,7 +69,7 @@ class TestIntegrationFlow:
 
     @pytest.mark.asyncio
     @patch("src.main.create_session")
-    @patch("src.main.get_accounts_from_env")
+    @patch("src.main.load_accounts")
     @patch("src.main.validate_accounts")
     @patch("src.main.run_checkin")
     @patch("src.main.fetch_redemption_data")

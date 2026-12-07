@@ -104,6 +104,17 @@ REDEEM_LANG = "en"
 RETCODE_INVALID_CREDENTIALS = -100
 RETCODE_NO_CHARACTER = -10002
 RETCODE_ALREADY_SIGNED = -5003
+# Redeem rejections that are known, stable outcomes for a given
+# (account, game, region[, code]) and must not fail an otherwise healthy
+# run: -2017 the UID already redeemed this code, -2011 the character on
+# that server is below the required rank. Any other provider rejection
+# (e.g. -2016, -2001, -2003) is still a run failure: it may mean the
+# fetched code list is stale or the provider changed behaviour.
+RETCODE_REDEEM_ALREADY_USED = -2017
+RETCODE_REDEEM_RANK_REQUIREMENT = -2011
+KNOWN_NON_FATAL_REDEEM_RETCODES = frozenset(
+    {RETCODE_REDEEM_ALREADY_USED, RETCODE_REDEEM_RANK_REQUIREMENT}
+)
 
 # x-rpc-app_version cố tình KHÔNG gửi cho cookie check (user_brief_info): đã
 # verify trên account thật, header này không ảnh hưởng kết quả.
@@ -112,6 +123,7 @@ RETCODE_ALREADY_SIGNED = -5003
 SYSTEM_MESSAGES = {
     "REQUEST_FAILED": "Request failed",
     "REDEEM_SUCCESS": "Thành công",
+    "REDEEM_SKIPPED_KNOWN": "Đã bỏ qua (lỗi đã biết)",
     "REDEEM_OUTCOME_UNKNOWN": "Chưa xác định",
     "REDEEM_UNKNOWN_REGION": "Unknown region: {region_code}",
     "CHECKIN_SUCCESS": "Điểm danh thành công",

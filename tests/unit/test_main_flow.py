@@ -177,9 +177,7 @@ class TestMainExitPaths:
         session.__aenter__.return_value = session
         data = RedemptionData({}, {}, ["CDKeys / Genshin Impact: timeout"])
         with (
-            patch(
-                "src.main.get_accounts_from_env", return_value={"ACC_1": valid_cookie}
-            ),
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
             patch("src.main.print_header"),
             patch("src.main.create_session", return_value=session),
             patch(
@@ -201,7 +199,7 @@ class TestMainExitPaths:
     @pytest.mark.asyncio
     async def test_no_env_accounts_exits(self):
         with (
-            patch("src.main.get_accounts_from_env", return_value={}),
+            patch("src.main.load_accounts", return_value={}),
             patch("src.main.print_header"),
             patch("src.main.log_error"),
             pytest.raises(SystemExit, match="1"),
@@ -211,9 +209,7 @@ class TestMainExitPaths:
     @pytest.mark.asyncio
     async def test_all_cookies_invalid_exits(self, valid_cookie):
         with (
-            patch(
-                "src.main.get_accounts_from_env", return_value={"ACC_1": "bad_cookie"}
-            ),
+            patch("src.main.load_accounts", return_value={"ACC_1": "bad_cookie"}),
             patch("src.main.print_header"),
             patch("src.main.log_error"),
             pytest.raises(SystemExit, match="1"),
@@ -226,9 +222,7 @@ class TestMainExitPaths:
         mock_session.__aenter__.return_value = mock_session
 
         with (
-            patch(
-                "src.main.get_accounts_from_env", return_value={"ACC_1": valid_cookie}
-            ),
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
             patch("src.main.print_header"),
             patch("src.main.log_error"),
             patch("src.main.create_session", return_value=mock_session),
@@ -249,9 +243,7 @@ class TestMainExitPaths:
         empty_cdkeys = {game: [] for game in Game}
 
         with (
-            patch(
-                "src.main.get_accounts_from_env", return_value={"ACC_1": valid_cookie}
-            ),
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
             patch("src.main.print_header"),
             patch("src.main.create_session", return_value=mock_session),
             patch(
@@ -289,9 +281,7 @@ class TestMainExitPaths:
         }
 
         with (
-            patch(
-                "src.main.get_accounts_from_env", return_value={"ACC_1": valid_cookie}
-            ),
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
             patch("src.main.print_header"),
             patch("src.main.create_session", return_value=mock_session),
             patch(
@@ -328,9 +318,7 @@ class TestMainExitPaths:
         uids = {"ACC_1": {game: {} for game in Game}}
 
         with (
-            patch(
-                "src.main.get_accounts_from_env", return_value={"ACC_1": valid_cookie}
-            ),
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
             patch("src.main.print_header"),
             patch("src.main.create_session", return_value=mock_session),
             patch(
@@ -359,6 +347,85 @@ class TestMainExitPaths:
             SYSTEM_MESSAGES["REDEEM_NO_ELIGIBLE"] in str(c)
             for c in mock_print.call_args_list
         )
+
+    @pytest.mark.asyncio
+    async def test_only_known_redeem_rejection_exits_zero_and_writes_result(
+        self, mock_accounts, valid_cookie, tmp_path
+    ):
+        """Run with only -2017 redeem rejections: exit 0, JSON written."""
+        import json
+
+        from src.models.account import Account
+
+        mock_account = Account.from_cookie_string("ACC_1", valid_cookie)
+        mock_session = AsyncMock()
+        mock_session.__aenter__.return_value = mock_session
+        cdkeys = {Game.GENSHIN: ["CODE1"], Game.STAR_RAIL: [], Game.ZZZ: []}
+        uids = {
+            "ACC_1": {Game.GENSHIN: {"asia": "800"}, Game.STAR_RAIL: {}, Game.ZZZ: {}}
+        }
+        redeem_results = {
+            "ACC_1": {
+                Game.GENSHIN: {
+                    "asia": {
+                        "CODE1": {
+                            "success": False,
+                            "message": "used",
+                            "retcode": -2017,
+                            "error_kind": "provider",
+                        }
+                    }
+                }
+            }
+        }
+
+        with (
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
+            patch("src.main.print_header"),
+            patch("src.main.create_session", return_value=mock_session),
+            patch(
+                "src.main.validate_accounts",
+                new_callable=AsyncMock,
+                return_value=AccountValidationResult(
+                    [mock_account], [], {"ACC_1": "a****@example.com"}
+                ),
+            ),
+            patch("src.main.run_checkin", new_callable=AsyncMock, return_value={}),
+            patch(
+                "src.main.fetch_redemption_data",
+                new_callable=AsyncMock,
+                return_value=RedemptionData(cdkeys, uids),
+            ),
+            patch("src.main.display_checkin"),
+            patch("src.main.display_redeem"),
+            patch("src.main.display_redeem_results"),
+            patch(
+                "src.main.run_redeem_for_all",
+                new_callable=AsyncMock,
+                return_value=redeem_results,
+            ),
+            patch("src.main.log_print"),
+        ):
+            await main_module.main()
+
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        data = json.loads(files[0].read_text(encoding="utf-8"))
+        assert data["schema_version"] == 1
+        assert data["run"]["exit_code"] == 0
+        assert data["run"]["trigger"] == "local"
+        assert data["accounts"] == [
+            {"name": "ACC_1", "valid": True, "email_mask": "a****@example.com"}
+        ]
+        assert data["summary"]["redeem_failed"] == 1  # failed attempt, but
+        # a known -2017 rejection is not a run failure: exit stays 0
+        assert data["redeem"][0]["retcode"] == -2017
+        assert data["failures"] == []
+
+    def test_parse_cli_args_accounts_from(self):
+        args = main_module.parse_cli_args(["--accounts-from", "dotenv:.env"])
+        assert args.accounts_from == "dotenv:.env"
+        assert main_module.parse_cli_args([]).accounts_from is None
 
 
 class TestFetchRedemptionDataEmpty:
@@ -418,6 +485,74 @@ class TestFailureCollection:
         assert main_module._redeem_failures(results) == [
             "ACC_1 · Genshin Impact · asia · USED · used",
             "ACC_1 · Genshin Impact · asia · LOST · net",
+        ]
+
+    def test_known_redeem_rejections_do_not_fail_run(self):
+        """-2017 (already used) and -2011 (rank) are definite provider
+        answers, not run failures; other rejections still fail."""
+        results = {
+            "ACC_1": {
+                Game.GENSHIN: {
+                    "asia": {
+                        "USED": {
+                            "success": False,
+                            "message": "used",
+                            "retcode": -2017,
+                            "error_kind": "provider",
+                        },
+                        "EXPIRED": {
+                            "success": False,
+                            "message": "expired",
+                            "retcode": -2016,
+                            "error_kind": "provider",
+                        },
+                    },
+                    "tw": {
+                        "LOW": {
+                            "success": False,
+                            "message": "rank",
+                            "retcode": -2011,
+                            "error_kind": "provider",
+                        },
+                        "DEAD": {
+                            "success": False,
+                            "message": "login",
+                            "retcode": -100,
+                            "error_kind": "provider",
+                        },
+                    },
+                }
+            }
+        }
+        assert main_module._redeem_failures(results) == [
+            "ACC_1 · Genshin Impact · asia · EXPIRED · [-2016] expired",
+            "ACC_1 · Genshin Impact · tw · DEAD · [-100] login",
+        ]
+
+    def test_skipped_known_failures_do_not_fail_run(self):
+        results = {
+            "ACC_1": {
+                Game.GENSHIN: {
+                    "asia": {
+                        "USED": {
+                            "success": False,
+                            "message": "skipped",
+                            "retcode": -2017,
+                            "error_kind": "provider",
+                            "skipped_known_failure": True,
+                        },
+                        "LOST": {
+                            "success": False,
+                            "message": "net",
+                            "error_kind": "network",
+                            "outcome_unknown": True,
+                        },
+                    }
+                }
+            }
+        }
+        assert main_module._redeem_failures(results) == [
+            "ACC_1 · Genshin Impact · asia · LOST · net"
         ]
 
 
@@ -503,9 +638,7 @@ class TestMainReporting:
         }
 
         with (
-            patch(
-                "src.main.get_accounts_from_env", return_value={"ACC_1": valid_cookie}
-            ),
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
             patch("src.main.print_header"),
             patch("src.main.create_session", return_value=session),
             patch(

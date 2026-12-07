@@ -44,6 +44,14 @@ def isolate_ci_environment(monkeypatch):
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def isolate_run_outputs(monkeypatch, tmp_path):
+    """main() writes results/*.json and state/*.json; keep them in tmp
+    so unit/integration runs never pollute the repo checkout."""
+    monkeypatch.setenv("RESULTS_DIR", str(tmp_path / "results"))
+    monkeypatch.setenv("KNOWN_FAILURES_FILE", str(tmp_path / "state" / "known.json"))
+
+
 # ==================== MOCK HELPERS ====================
 class MockAsyncCM:
     """Mock async context manager cho session.request() trong tests.
