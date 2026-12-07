@@ -138,10 +138,6 @@ async def test_run_outcome_fails_on_redeem_rejections_and_operational_errors(
         patch.object(
             app, "run_redeem_for_all", new=AsyncMock(return_value=redemption)
         ) as redeem,
-        patch.object(app, "display_checkin"),
-        patch.object(app, "display_redeem"),
-        patch.object(app, "display_redeem_results"),
-        patch.object(app, "log_print"),
     ):
         if expected_exit:
             with pytest.raises(SystemExit) as exited:
