@@ -1,7 +1,0 @@
-{
-  "_comment": "EXAMPLE ONLY \u2014 never put a real cookie in a committed file. Copy this file to accounts.json (gitignored, mode 0600) and replace the strings with real cookies. Each entry is just a cookie string; the account is identified by the account_id_v2 inside it, so no name or number is needed. Add an account by appending one string, remove one by deleting its string.",
-  "cookies": [
-    "ltoken_v2=example-ltoken-1; ltuid_v2=111111111; cookie_token_v2=example-cookie-token-1; account_id_v2=111111111; _MHYUUID=example-mhyuuid-1; _HYVUUID=example-hyvuuid-1",
-    "ltoken_v2=example-ltoken-2; ltuid_v2=222222222; cookie_token_v2=example-cookie-token-2; account_id_v2=222222222; _MHYUUID=example-mhyuuid-2; _HYVUUID=example-hyvuuid-2"
-  ]
-}
