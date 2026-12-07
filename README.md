@@ -41,7 +41,7 @@ The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed
 3. **Set up the live environment.** In your fork, open *Settings* → *Environments* and create `live`. Under *Deployment branches and tags*, allow only the default branch (normally `main`). Add the cookie as an environment secret named `ACC_1`. Repeat with `ACC_2` through `ACC_4` for more accounts. If you previously added repository-level account secrets, remove those copies after verifying the environment secrets work.
 4. **Enable workflows:** GitHub disables workflows on a fresh fork. Open the *Actions* tab and click *I understand my workflows, go ahead and enable them*.
 5. **Run:** *Actions* → *Daily Check-in* → *Run workflow* on the default branch. The workflow is scheduled for **04:45 (UTC+7)** each day.
-6. **Check the report tables** in the run log — done in seconds.
+6. **Check the report tables** in the run's job summary (and the `results/*.json` artifact) — done in seconds.
 
 > ⏰ **Keep the schedule alive:** GitHub automatically disables scheduled workflows after 60 days without repository activity, and scheduled runs may start hours late, or not run at all on a given day — observed starts have drifted by hours from the 04:45 target, and some UTC dates have no scheduled run. If the daily run stops appearing, re-enable it under *Actions* → *Daily Check-in* → *Enable workflow* (a manual run or any commit also resets the timer). A failed run emails you through GitHub's normal notifications, so leave *Settings → Notifications → Actions* on.
 
@@ -78,45 +78,67 @@ Limits: this only covers games that share the same check-in/sign/redeem API shap
 
 ## Account notes and cookie rotation
 
-Cookies have no expiry date written in them, so rotation is manual: replace the secret and update the date. To know *whose* cookie expired, copy `accounts.meta.json.example` to `accounts.meta.json` (gitignored) and fill in `display_name` and `last_rotated` per account. The file holds **no secrets** — only human-readable notes. When a cookie check returns `-100`, the run logs `ACC_x · cookie hết hạn, cần lấy lại (display name · đổi cookie lần cuối YYYY-MM-DD)`.
+Cookies have no expiry date written in them, so rotation is manual: replace the secret and update the date. To know *whose* cookie expired, copy `accounts.meta.json.example` to `accounts.meta.json` (gitignored) and fill in `display_name` and `last_rotated` per account. The file holds **no secrets** — only human-readable notes. When a cookie check returns `-100`, the run reports `ACC_x · cookie hết hạn, cần lấy lại (display name · đổi cookie lần cuối YYYY-MM-DD)` in the job summary and the `results/*.json` file.
 
 A real secret manager / vault (1Password, Doppler, Vault) with automatic rotation is deliberately **not** built in: it only pays off when running for other people or with more than ~10 accounts. Until then, environment secrets / a mode-0600 `.env` file plus `accounts.meta.json` is the documented setup.
 
 ## Example output
 
+The script prints nothing to stdout. Results are viewable in two places:
+
+- **Job summary** — a Markdown table rendered at the top of the run page
+  on GitHub Actions (*Actions* → *Daily Check-in* → the run → Summary).
+- **Result file** — `results/<timestamp>.json`, uploaded as the
+  `run-result-<run_id>` artifact on the same run page (download it from
+  the bottom of the run page). Locally it is written to `results/` in the
+  working directory.
+
+Only real errors go to the run log, as workflow error annotations.
+
 <details>
-<summary>Example run log (click to expand; statuses translated from runtime Vietnamese)</summary>
+<summary>Example job summary (click to expand; statuses translated from runtime Vietnamese)</summary>
 
-```
-HOYOLAB AUTO TOOL · 2026-10-16 22:46:20 · trace c1d21ecb
+```markdown
+### KẾT QUẢ  THÀNH CÔNG · 5 điểm danh · 1 chưa tạo nhân vật · 0 lỗi · 4.2s
 
-ACCOUNTS  2/2 valid
-  ACC_1  a****@example.com
-  ACC_2  b****@example.com
-
-CHECK-IN
-  Account  GI                 HSR                ZZZ
-  ACC_1    Day 15             Already claimed    Already claimed
-  ACC_2    Already claimed    Already claimed    No character yet
-
-REDEEM
-  Genshin Impact: 3 codes [ABC, DEF, XYZ]
-UIDs:
-  ACC_1: Genshin Impact(asia)
-  ACC_2: Genshin Impact(asia, usa)
-
-[Genshin Impact]
-Account   Region  ABC         DEF         XYZ
-ACC_1     asia    Success     Success     ERROR [-2017] Provider message
-ACC_2     asia    Success     Success     ERROR [-2017] Provider message
-          usa     Success     Success     ERROR [-2017] Provider message
-
-RESULT  SUCCESS · 5 checked in · 1 no character yet · 0 errors · 4.2s
+| Account | Genshin Impact | Honkai: Star Rail | Zenless Zone Zero |
+|---|---|---|---|
+| ACC_1 | ✅ Ngày 15 | ✅ Đã điểm danh | ✅ Đã điểm danh |
+| ACC_2 | ✅ Đã điểm danh | ✅ Đã điểm danh | ➖ Chưa tạo nhân vật |
 ```
 
 </details>
 
-On GitHub Actions each run also publishes the check-in table to the job summary, and failures appear as workflow annotations.
+<details>
+<summary>Example result JSON (shortened; see <code>src/utils/result_file.py</code> for the full schema)</summary>
+
+```json
+{
+  "schema_version": 1,
+  "run": {
+    "run_id": 47771339196,
+    "trigger": "workflow_dispatch",
+    "commit": "aa7daf5",
+    "exit_code": 0
+  },
+  "accounts": [
+    {"name": "ACC_1", "valid": true, "email_mask": "c****u9991@gmail.com"}
+  ],
+  "checkin": [
+    {"account": "ACC_2", "game": "gs", "game_name": "Genshin Impact",
+     "status": "already_claimed", "day": 6, "success": true}
+  ],
+  "redeem": [],
+  "failures": [],
+  "summary": {"checkin_ok": 7, "checkin_no_character": 5,
+              "redeem_ok": 0, "redeem_failed": 0, "redeem_skipped_known": 0}
+}
+```
+
+The file never contains cookies, tokens, or full emails — only masked
+emails, account names, game UIDs, and per-code redeem outcomes.
+
+</details>
 
 ## How it works
 
@@ -138,7 +160,7 @@ flowchart TD
     G2 --> H
     G3 --> H
 
-    H --> I[📋 Display Report]
+    H --> I[📋 Write JSON + Job Summary]
     I --> J[✅ Done]
 ```
 
@@ -173,15 +195,12 @@ Runtime settings and defaults are owned by [`src/config.py`](src/config.py):
 <summary>Troubleshooting</summary>
 
 **Invalid cookie**
-```
-[✗] ACC_1: Missing required cookies: ['account_id_v2']
-```
+The job summary lists the failure and the result JSON records it, e.g.
+`ACC_1 · ACC_1: Missing required cookies: ['account_id_v2']`.
 Re-grab the cookie from HoYoLab and make sure it contains `_MHYUUID`, `_HYVUUID`, `cookie_token_v2`, `account_id_v2`.
 
 **No accounts found**
-```
-[SYSTEM] No accounts found in environment variables!
-```
+The run fails with the workflow error `[SYSTEM] Không tìm thấy account nào trong environment variables!`, also recorded in the result JSON.
 Check that secret names match exactly (`ACC_1`, `ACC_2`, …) and re-run the workflow manually.
 
 **Rate limited (429)**
@@ -211,7 +230,7 @@ hoyoverse-utility/
 │   │   ├── redeem_fetch.py    # CDKey & UID fetching (read-only)
 │   │   └── redeem_exchange.py # Code redemption (write)
 │   ├── models/                # Immutable metadata and results.py contracts
-│   └── utils/                 # CLI display, environment, timekeeping, logging
+│   └── utils/                 # summary/display helpers, environment, timekeeping, logging
 ├── tests/                     # Unit + integration + API-health suites
 ├── requirements/              # SPEC & architecture docs
 └── pytest.ini
@@ -251,7 +270,7 @@ python -m pytest tests/api_health -m live -v
 
 This repository is a CLI application. `src/api/` contains outbound HoYoLAB clients; it does not host a web API or frontend. See the [architecture](requirements/architecture.md) for module ownership.
 
-A run exits with code 1 for account-validation failures, unrecovered fetch errors, check-in failures/challenges, redemption transport/schema errors, unconfirmed check-in/redeem outcomes, or other provider-level redemption rejections (expired/invalid codes, dead credentials, or a rejection with no retcode). Having no eligible code/game/UID combination anywhere in the run is only logged, not a failure. Healthy independent work finishes first. A known no-character result remains reported without failing an otherwise healthy run, as do the known redemption rejections `-2017` (already used) and `-2011` (rank requirement) — they are reported in the log, job summary and `results/*.json`, and may be skipped entirely from the known-failure list on later runs. Cookie-check outages are reported separately from invalid credentials.
+A run exits with code 1 for account-validation failures, unrecovered fetch errors, check-in failures/challenges, redemption transport/schema errors, unconfirmed check-in/redeem outcomes, or other provider-level redemption rejections (expired/invalid codes, dead credentials, or a rejection with no retcode). Having no eligible code/game/UID combination anywhere in the run is not a failure. Healthy independent work finishes first. A known no-character result remains reported without failing an otherwise healthy run, as do the known redemption rejections `-2017` (already used) and `-2011` (rank requirement) — they are reported in the job summary and `results/*.json`, and may be skipped entirely from the known-failure list on later runs. Cookie-check outages are reported separately from invalid credentials.
 
 The optional read-only diagnostic uses the same credential loader and production wrappers, without printing account IDs or UIDs:
 
@@ -268,7 +287,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
 <details>
 <summary><b>Is my cookie safe?</b></summary>
 
-It's stored in GitHub's encrypted Secrets service, injected only into your own workflow runs, and transmitted only to official HoYoLAB endpoints. Run logs mask emails (`a****@example.com`). Still, treat cookies like passwords: rotate them periodically and never commit them.
+It's stored in GitHub's encrypted Secrets service, injected only into your own workflow runs, and transmitted only to official HoYoLAB endpoints. Result files record masked emails (`a****@example.com`); nothing secret is printed to the run log. Still, treat cookies like passwords: rotate them periodically and never commit them.
 </details>
 
 <details>
