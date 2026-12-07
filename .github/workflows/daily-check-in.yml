@@ -37,7 +37,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Restore known redeem failures
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: state/redeem-known-failures.json
           key: redeem-state-v1-${{ github.ref_name }}
@@ -54,14 +54,14 @@ jobs:
 
       - name: Save known redeem failures
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: state/redeem-known-failures.json
           key: redeem-state-v1-${{ github.ref_name }}-${{ github.run_id }}
 
       - name: Upload run result
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: run-result-${{ github.run_id }}
           path: results/
