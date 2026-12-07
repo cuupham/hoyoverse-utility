@@ -42,7 +42,10 @@ class TestCheckCookie:
 
             assert result["valid"] is False
             assert result["email_mask"] is None
-            assert "login" in result["error"].lower()
+            assert result["status"] == "invalid_credentials"
+            # -100 says plainly that the cookie is expired and must be
+            # re-issued, instead of repeating the provider's generic text.
+            assert result["error"] == "cookie hết hạn, cần lấy lại"
 
 
 class TestGetCheckinInfo:

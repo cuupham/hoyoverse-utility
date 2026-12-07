@@ -38,7 +38,11 @@ from src.utils.display import (
     display_redeem_results,
     display_result,
 )
-from src.utils.environment import account_sort_key, load_accounts
+from src.utils.environment import (
+    account_sort_key,
+    load_account_metadata,
+    load_accounts,
+)
 from src.utils.known_failures import KnownFailuresStore
 from src.utils.logger import ctx, log_error, log_print
 from src.utils.result_file import build_run_result, write_run_result
@@ -62,13 +66,18 @@ def print_header() -> None:
 async def validate_accounts(
     session: aiohttp.ClientSession,
     accounts: list[Account],
+    metadata: dict[str, dict[str, str]] | None = None,
 ) -> AccountValidationResult:
     """Validate tất cả cookies song song.
 
     Cookie hỏng thật (invalid_credentials) bị loại. Khi chỉ không kiểm tra được
     (mạng/5xx/timeout) account vẫn được chạy tiếp: check-in tự phát hiện cookie
     hỏng, còn bỏ qua sẽ làm mất cả ngày điểm danh. Lỗi vẫn được báo (exit 1).
+    ``metadata`` (từ accounts.meta.json) chỉ thêm ghi chú con người đọc được
+    vào lỗi cookie hết hạn — tên hiển thị, lần đổi cookie cuối — không chứa
+    secret và không đổi hành vi.
     """
+    meta = metadata or {}
     tasks = [check_cookie(session, acc) for acc in accounts]
     results = await asyncio.gather(*tasks)
 
@@ -85,7 +94,26 @@ async def validate_accounts(
             verified += 1
             detail = result["email_mask"]
         else:
-            errors.append(f"{acc.name} · {result['error']}")
+            error_text = result["error"] or SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"]
+            if result.get("status") == "invalid_credentials":
+                # check_cookie already says the cookie is expired; add the
+                # human note (whose account, last rotation) when known.
+                note = meta.get(acc.name, {})
+                hint = " · ".join(
+                    part
+                    for part in (
+                        note.get("display_name", ""),
+                        (
+                            f"đổi cookie lần cuối {note['last_rotated']}"
+                            if note.get("last_rotated")
+                            else ""
+                        ),
+                    )
+                    if part
+                )
+                if hint:
+                    error_text = f"{error_text} ({hint})"
+            errors.append(f"{acc.name} · {error_text}")
             if result.get("status") == "check_failed":
                 valid_accounts.append(acc)
                 detail = STATUS_UNVERIFIED
@@ -271,6 +299,52 @@ def _run_context() -> tuple[int | None, str, str | None]:
     )
 
 
+def _write_early_run_result(
+    started_at: datetime,
+    accounts: list[Account],
+    failures: list[str],
+    *,
+    validation_masks: dict[str, str | None] | None = None,
+    valid_names: set[str] | None = None,
+) -> None:
+    """Best-effort result file (and job summary) for a run that exits
+    before the main flow finishes.
+
+    Early exits — no accounts, no parseable cookie, validation failed
+    for every account, bad account source — still get a
+    ``results/*.json`` with the right ``exit_code``, so the CI artifact
+    is never silently empty. Writing never changes the exit code.
+    """
+    finished_at = datetime.now(timezone.utc)
+    run_id, trigger, commit = _run_context()
+    masks = validation_masks or {}
+    names = valid_names or set()
+    write_run_result(
+        build_run_result(
+            run_id=run_id,
+            trigger=trigger,
+            commit=commit,
+            trace_id=ctx.trace_id,
+            started_at=started_at,
+            finished_at=finished_at,
+            accounts=[
+                {
+                    "name": acc.name,
+                    "valid": acc.name in names,
+                    "email_mask": masks.get(acc.name),
+                }
+                for acc in accounts
+            ],
+            checkin_results={},
+            redeem_results={},
+            account_uids={},
+            failures=list(failures),
+            exit_code=1,
+        )
+    )
+    write_job_summary({}, failures, ctx.elapsed_seconds)
+
+
 async def main(cli_args: argparse.Namespace | None = None) -> None:
     """Main flow"""
     started_at = datetime.now(timezone.utc)
@@ -278,11 +352,22 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     print_header()
 
     # Bước 1: Đọc accounts (env mặc định; --accounts-from / ACCOUNTS_SOURCE đổi nguồn)
-    env_accounts = load_accounts(
-        cli_args.accounts_from if cli_args is not None else None
-    )
+    try:
+        env_accounts = load_accounts(
+            cli_args.accounts_from if cli_args is not None else None
+        )
+    except ValueError as error:
+        # Bad source spec (e.g. ACCOUNTS_SOURCE=bogus): a clear error,
+        # not a bare traceback — and still a result file for the run.
+        message = f"Nguồn account không hợp lệ: {error}"
+        log_error("SYSTEM", message)
+        _write_early_run_result(started_at, [], [message])
+        sys.exit(1)
     if not env_accounts:
         log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"])
+        _write_early_run_result(
+            started_at, [], [SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"]]
+        )
         sys.exit(1)
 
     accounts: list[Account] = []
@@ -298,6 +383,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     if not accounts:
         display_failures(failures)
         log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_NONE_VALID"])
+        _write_early_run_result(started_at, [], failures)
         sys.exit(1)
 
     known_failures = KnownFailuresStore()
@@ -311,7 +397,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
 
     async with create_session() as session:
         # Bước 2: Validate cookies
-        validation = await validate_accounts(session, accounts)
+        validation = await validate_accounts(session, accounts, load_account_metadata())
         valid_accounts = validation.valid_accounts
         validation_masks = validation.email_masks
         valid_names = {acc.name for acc in valid_accounts}
@@ -319,6 +405,13 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         if not valid_accounts:
             display_failures(failures)
             log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_ALL_FAILED"])
+            _write_early_run_result(
+                started_at,
+                accounts,
+                failures,
+                validation_masks=validation.email_masks,
+                valid_names=set(),
+            )
             sys.exit(1)
 
         # Bước 3: Check-in + Fetch data song song
@@ -353,7 +446,11 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     # Session đã đóng: ghi lại lỗi đã-biết rồi mới kết luận exit code.
     # Lưu state không bao giờ được đổi exit code (save() nuốt lỗi I/O).
     known_failures.record_from_results(redeem_results)
-    known_failures.prune({game: set(codes) for game, codes in cdkeys.items()})
+    if any(cdkeys.values()):
+        # Only prune when the fetch actually returned code data. An
+        # all-failed (or empty) fetch must not count its codes as
+        # "absent" — prune() itself also ignores games with no data.
+        known_failures.prune({game: set(codes) for game, codes in cdkeys.items()})
     known_failures.save()
 
     exit_code = 1 if failures else 0

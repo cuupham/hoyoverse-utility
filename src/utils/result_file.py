@@ -1,9 +1,12 @@
 """Per-run result file: the single machine-readable source of truth
 for a run's outcome, for any display platform to consume later.
 
-One JSON file per run, ``results/<started-at-UTC>.json`` (overridable
-with ``RESULTS_DIR``). Markdown summaries and log tables are views
-rendered from this data, not the data itself.
+One JSON file per run, ``results/<started-at-UTC>[-run<id>].json``
+(overridable with ``RESULTS_DIR``). The ``-run<id>`` suffix (or the
+run's trace id for local runs without a CI run id) keeps two runs
+started in the same second from overwriting each other. Markdown
+summaries and log tables are views rendered from this data, not the
+data itself.
 
 Safety: the file contains only account *names*, masked emails, game
 UIDs and public redeem codes. It never contains cookies, tokens,
@@ -32,8 +35,20 @@ def resolve_results_dir() -> Path:
     return Path(os.environ.get(RESULTS_DIR_ENV) or DEFAULT_RESULTS_DIR)
 
 
-def result_filename(started_at: datetime) -> str:
-    return started_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ.json")
+def result_filename(
+    started_at: datetime,
+    run_id: int | None = None,
+    trace_id: str | None = None,
+) -> str:
+    """File name for a run. The run-id (CI) or trace-id (local) suffix
+    keeps two runs started in the same second from overwriting each
+    other; without either, the name is just the start time."""
+    base = started_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
+    if isinstance(run_id, int):
+        return f"{base}-run{run_id}.json"
+    if trace_id:
+        return f"{base}-{trace_id}.json"
+    return f"{base}.json"
 
 
 def _redeem_status(result: RedeemResult) -> str:
@@ -113,7 +128,16 @@ def build_run_result(
             "commit": commit,
             "exit_code": exit_code,
         },
-        "accounts": accounts,
+        # Whitelist: only these three fields may reach the file, even
+        # if a caller passes a richer account dict by mistake.
+        "accounts": [
+            {
+                "name": account.get("name"),
+                "valid": bool(account.get("valid")),
+                "email_mask": account.get("email_mask"),
+            }
+            for account in accounts
+        ],
         "checkin": checkin,
         "redeem": redeem,
         "failures": list(failures),
@@ -140,12 +164,21 @@ def write_run_result(
     directory: Path | None = None,
 ) -> Path | None:
     """Write one run file; returns its path, or None on any I/O error."""
-    started_at = data.get("run", {}).get("started_at", "")
-    filename = (
-        started_at.replace(":", "-") + ".json"
-        if isinstance(started_at, str) and started_at
-        else result_filename(datetime.now(timezone.utc))
-    )
+    run = data.get("run", {})
+    started_at = run.get("started_at", "") if isinstance(run, dict) else ""
+    run_id = run.get("run_id") if isinstance(run, dict) else None
+    trace_id = run.get("trace_id") if isinstance(run, dict) else None
+    try:
+        started_dt = datetime.strptime(started_at, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        )
+        filename = result_filename(
+            started_dt,
+            run_id=run_id if isinstance(run_id, int) else None,
+            trace_id=trace_id if isinstance(trace_id, str) else None,
+        )
+    except (TypeError, ValueError):
+        filename = result_filename(datetime.now(timezone.utc))
     directory = directory or resolve_results_dir()
     path = directory / filename
     try:

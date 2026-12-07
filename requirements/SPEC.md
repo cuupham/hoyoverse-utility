@@ -23,7 +23,7 @@ Dự án đã được phân tách thành các tài liệu nhỏ để dễ tra 
 | Zenless Zone Zero | `zzz` |
 
 > [!NOTE]
-> Chi tiết đầy đủ về Game ID, Act ID, Game Biz xem tại `src/models/game.py` (class `GameInfo`)
+> Chi tiết đầy đủ về Game ID, Act ID, Game Biz xem tại `src/games.json` (single source of truth, load qua `load_game_registry()` trong `src/models/game.py`). Thêm game mới = thêm 1 entry vào `src/games.json` + 1 dòng member trong enum `Game`; xem README, mục "Adding a game".
 
 ### 1.2. Servers/Regions
 
@@ -35,7 +35,7 @@ Dự án đã được phân tách thành các tài liệu nhỏ để dễ tra 
 | TW/HK  | `tw` |
 
 > [!NOTE]
-> Chi tiết region codes theo từng game xem tại `src/models/game.py` (dictionary `REGIONS`)
+> Chi tiết region codes theo từng game xem tại `src/games.json` (dictionary `regions` của từng game); `REGIONS` và các reverse lookup trong `src/models/game.py` đều suy ra từ file này.
 
 ### 1.3. Quy tắc nghiệp vụ
 

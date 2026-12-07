@@ -1,6 +1,8 @@
 """Tests grouped by their implementation owner."""
 
+import json
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +12,7 @@ from src.utils.environment import (
     EnvAccountSource,
     account_sort_key,
     get_accounts_from_env,
+    load_account_metadata,
     load_accounts,
     parse_account_source,
     parse_dotenv_text,
@@ -80,3 +83,57 @@ class TestDotEnvParsing:
     def test_unknown_source_raises(self):
         with pytest.raises(ValueError, match="Unknown account source"):
             parse_account_source("vault")
+
+
+class TestAccountMetadata:
+    """accounts.meta.json: secret-free notes only; a missing or bad file
+    never breaks a run."""
+
+    def test_missing_file_loads_as_empty(self, tmp_path):
+        assert load_account_metadata(tmp_path / "nope.json") == {}
+
+    def test_valid_file_is_parsed_and_unknown_fields_dropped(self, tmp_path):
+        path = tmp_path / "accounts.meta.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "ACC_1": {
+                        "display_name": "Chính",
+                        "last_rotated": "2026-12-01",
+                        "note": "AR 60",
+                        "cookie": "must-not-be-kept",
+                    },
+                    "ACC_2": {"display_name": "Phụ"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        assert load_account_metadata(path) == {
+            "ACC_1": {
+                "display_name": "Chính",
+                "last_rotated": "2026-12-01",
+                "note": "AR 60",
+            },
+            "ACC_2": {"display_name": "Phụ"},
+        }
+
+    def test_malformed_file_loads_as_empty(self, tmp_path):
+        path = tmp_path / "accounts.meta.json"
+        path.write_text("{not json", encoding="utf-8")
+        assert load_account_metadata(path) == {}
+        path.write_text(json.dumps(["not", "a", "dict"]), encoding="utf-8")
+        assert load_account_metadata(path) == {}
+
+    def test_env_override_selects_the_path(self, tmp_path, monkeypatch):
+        path = tmp_path / "meta.json"
+        path.write_text(
+            json.dumps({"ACC_9": {"display_name": "Chín"}}), encoding="utf-8"
+        )
+        monkeypatch.setenv("ACCOUNTS_META_PATH", str(path))
+        assert load_account_metadata() == {"ACC_9": {"display_name": "Chín"}}
+
+    def test_example_file_parses(self):
+        example = Path(__file__).resolve().parents[2] / "accounts.meta.json.example"
+        metadata = load_account_metadata(example)
+        assert metadata["ACC_1"]["display_name"]
+        assert "cookie" not in metadata["ACC_1"]

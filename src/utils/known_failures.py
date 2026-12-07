@@ -21,6 +21,9 @@ Prune rule: an entry is dropped when it expires, and a ``-2017`` entry
 is also dropped after its code has been absent from the fetched code
 list for 3 consecutive runs (the code is gone, the entry is dead
 weight). ``-2011`` entries have no code, so only expiry prunes them.
+An entry without a parseable expiry is treated as expired, and
+absence is only counted for games whose fetch actually returned
+code data — a failed or empty fetch never counts as "absent".
 
 Storage is a JSON file (default ``state/redeem-known-failures.json``,
 gitignored; on GitHub Actions restored/saved via ``actions/cache``).
@@ -82,7 +85,40 @@ def _parse_iso(text: str | None) -> datetime | None:
         return None
 
 
+def _as_int(value: Any) -> int | None:
+    """An int field from a hand-edited/corrupt state file, else None.
+
+    ``bool`` is a subclass of ``int`` but is never a valid retcode/hit
+    count, so it is rejected too.
+    """
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _as_count(value: Any) -> int:
+    return _as_int(value) or 0
+
+
+def _valid_entry_expiry(entry: Any, retcode: int) -> datetime | None:
+    """Expiry of a usable known-failure entry, else None.
+
+    An entry is usable only if it is a dict whose ``retcode`` matches
+    the key it was stored under and whose ``expires_at`` parses. An
+    entry without a parseable expiry is treated as *expired*, never as
+    valid forever: a corrupt entry must not skip redemptions forever.
+    """
+    if not isinstance(entry, dict):
+        return None
+    if _as_int(entry.get("retcode")) != retcode:
+        return None
+    return _parse_iso(entry.get("expires_at"))
+
+
 def _key(account: str, game: Game, region: str, code: str | None, retcode: int) -> str:
+    parts = [account, game.value.code, region]
+    if _REMEMBERED[retcode][1]:
+        parts.append(code or "")
+    parts.append(str(retcode))
+    return "|".join(parts)
     parts = [account, game.value.code, region]
     if _REMEMBERED[retcode][1]:
         parts.append(code or "")
@@ -149,10 +185,10 @@ class KnownFailuresStore:
             entry = self.entries.get(_key(account, game, region, code, retcode))
             if not entry:
                 continue
-            expires = _parse_iso(entry.get("expires_at"))
-            if expires is not None and expires <= moment:
+            expires = _valid_entry_expiry(entry, retcode)
+            if expires is None or expires <= moment:
                 continue
-            entry["hits"] = int(entry.get("hits") or 0) + 1
+            entry["hits"] = _as_count(entry.get("hits")) + 1
             entry["last_seen"] = _iso(moment)
             return entry
         return None
@@ -167,8 +203,7 @@ class KnownFailuresStore:
     ) -> int | None:
         """Retcode of a still-valid known failure for this attempt, else None."""
         entry = self.lookup_entry(account, game, region, code, now)
-        retcode = entry.get("retcode") if entry else None
-        return int(retcode) if isinstance(retcode, int) else None
+        return _as_int(entry.get("retcode")) if entry else None
 
     def record(
         self,
@@ -189,7 +224,9 @@ class KnownFailuresStore:
         ttl, _ = _REMEMBERED[retcode]
         key = _key(account, game, region, code, retcode)
         entry = self.entries.get(key)
-        if entry is None:
+        if not isinstance(entry, dict):
+            # A corrupt entry under this key must not crash the run or
+            # keep stale fields: start fresh.
             entry = {
                 "account": account,
                 "game": game.value.code,
@@ -203,7 +240,7 @@ class KnownFailuresStore:
             self.entries[key] = entry
         entry["last_seen"] = _iso(moment)
         entry["expires_at"] = _iso(moment + ttl)
-        entry["hits"] = int(entry.get("hits") or 0) + 1
+        entry["hits"] = _as_count(entry.get("hits")) + 1
         entry["absent_runs"] = 0
         if message:
             entry["message"] = message
@@ -247,23 +284,36 @@ class KnownFailuresStore:
         now: datetime | None = None,
     ) -> int:
         """Drop expired entries and -2017 entries whose code has been
-        absent from the fetched list for ``ABSENT_RUNS_TO_PRUNE`` runs."""
+        absent from the fetched list for ``ABSENT_RUNS_TO_PRUNE`` runs.
+
+        Absence is only counted for games whose fetch actually returned
+        code data: a game missing from ``fetched_codes`` (its fetch
+        failed) or with an empty set (no codes fetched at all) says
+        nothing about the code, so its entries keep their counter.
+        Entries without a parseable expiry are treated as expired.
+        """
         moment = now or _utcnow()
         fetched = fetched_codes or {}
         removed = 0
         for key in list(self.entries):
             entry = self.entries[key]
-            expires = _parse_iso(entry.get("expires_at"))
-            if expires is not None and expires <= moment:
+            if not isinstance(entry, dict):
                 del self.entries[key]
                 removed += 1
                 continue
-            if entry.get("retcode") == RETCODE_REDEEM_ALREADY_USED:
+            expires = _parse_iso(entry.get("expires_at"))
+            if expires is None or expires <= moment:
+                del self.entries[key]
+                removed += 1
+                continue
+            if _as_int(entry.get("retcode")) == RETCODE_REDEEM_ALREADY_USED:
                 game_code = str(entry.get("game") or "")
                 game = next((g for g in Game if g.value.code == game_code), None)
-                codes = fetched.get(game, set()) if game else set()
+                codes = fetched.get(game) if game is not None else None
+                if not codes:
+                    continue
                 if entry.get("code") not in codes:
-                    entry["absent_runs"] = int(entry.get("absent_runs") or 0) + 1
+                    entry["absent_runs"] = _as_count(entry.get("absent_runs")) + 1
                     if entry["absent_runs"] >= ABSENT_RUNS_TO_PRUNE:
                         del self.entries[key]
                         removed += 1

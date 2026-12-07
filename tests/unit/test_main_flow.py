@@ -1,5 +1,7 @@
 """Tests cho main.py - tất cả functions và exit paths"""
 
+import json
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -197,7 +199,7 @@ class TestMainExitPaths:
         session.__aexit__.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_no_env_accounts_exits(self):
+    async def test_no_env_accounts_exits(self, tmp_path):
         with (
             patch("src.main.load_accounts", return_value={}),
             patch("src.main.print_header"),
@@ -206,8 +208,43 @@ class TestMainExitPaths:
         ):
             await main_module.main()
 
+        # Even this earliest exit writes a result file (exit 1, empty).
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        data = json.loads(files[0].read_text(encoding="utf-8"))
+        assert data["run"]["exit_code"] == 1
+        assert data["accounts"] == []
+        assert data["checkin"] == []
+        assert data["redeem"] == []
+        assert data["failures"] == [SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"]]
+
     @pytest.mark.asyncio
-    async def test_all_cookies_invalid_exits(self, valid_cookie):
+    async def test_invalid_account_source_exits_with_clear_error(self, tmp_path):
+        """A bad ACCOUNTS_SOURCE is a clear error, not a bare traceback —
+        and it still writes a result file."""
+        with (
+            patch(
+                "src.main.load_accounts",
+                side_effect=ValueError(
+                    "Unknown account source: 'bogus' (expected env|dotenv[:path])"
+                ),
+            ),
+            patch("src.main.print_header"),
+            patch("src.main.log_error") as mock_error,
+            pytest.raises(SystemExit, match="1"),
+        ):
+            await main_module.main()
+
+        mock_error.assert_called_once()
+        assert "không hợp lệ" in mock_error.call_args.args[1].lower()
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        data = json.loads(files[0].read_text(encoding="utf-8"))
+        assert data["run"]["exit_code"] == 1
+        assert data["failures"] == [mock_error.call_args.args[1]]
+
+    @pytest.mark.asyncio
+    async def test_all_cookies_invalid_exits(self, valid_cookie, tmp_path):
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": "bad_cookie"}),
             patch("src.main.print_header"),
@@ -216,8 +253,15 @@ class TestMainExitPaths:
         ):
             await main_module.main()
 
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        data = json.loads(files[0].read_text(encoding="utf-8"))
+        assert data["run"]["exit_code"] == 1
+        assert data["accounts"] == []
+        assert any("ACC_1" in failure for failure in data["failures"])
+
     @pytest.mark.asyncio
-    async def test_all_validation_failed_exits(self, valid_cookie):
+    async def test_all_validation_failed_exits(self, valid_cookie, tmp_path):
         mock_session = AsyncMock()
         mock_session.__aenter__.return_value = mock_session
 
@@ -234,6 +278,64 @@ class TestMainExitPaths:
             pytest.raises(SystemExit, match="1"),
         ):
             await main_module.main()
+
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        data = json.loads(files[0].read_text(encoding="utf-8"))
+        assert data["run"]["exit_code"] == 1
+        assert data["accounts"] == [
+            {"name": "ACC_1", "valid": False, "email_mask": None}
+        ]
+
+    @pytest.mark.asyncio
+    async def test_prune_skipped_when_fetch_returns_no_data(
+        self, mock_account, valid_cookie, tmp_path
+    ):
+        """An all-failed fetch must not count known-failure codes as
+        'absent': the pre-seeded entry survives the run untouched."""
+        import json as json_module
+
+        from src.utils.known_failures import KnownFailuresStore
+
+        store = KnownFailuresStore(tmp_path / "state" / "known.json")
+        store.record(
+            "ACC_1",
+            Game.GENSHIN,
+            "asia",
+            "USED",
+            -2017,
+            datetime(2026, 12, 7, tzinfo=timezone.utc),
+        )
+        assert store.save() is True
+
+        mock_session = AsyncMock()
+        mock_session.__aenter__.return_value = mock_session
+        with (
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
+            patch("src.main.print_header"),
+            patch("src.main.create_session", return_value=mock_session),
+            patch(
+                "src.main.validate_accounts",
+                new_callable=AsyncMock,
+                return_value=AccountValidationResult([mock_account]),
+            ),
+            patch("src.main.run_checkin", new_callable=AsyncMock, return_value={}),
+            patch(
+                "src.main.fetch_redemption_data",
+                new_callable=AsyncMock,
+                return_value=RedemptionData(
+                    {}, {}, ["CDKeys / Genshin Impact: timeout"]
+                ),
+            ),
+            patch("src.main.display_checkin"),
+            patch("src.main.display_redeem"),
+            pytest.raises(SystemExit, match="1"),
+        ):
+            await main_module.main()
+
+        state = json_module.loads(store.path.read_text(encoding="utf-8"))
+        entry = state["entries"]["ACC_1|gs|asia|USED|-2017"]
+        assert entry["absent_runs"] == 0
 
     @pytest.mark.asyncio
     async def test_full_flow_no_codes(self, mock_account, valid_cookie):
@@ -622,6 +724,35 @@ class TestValidateAccountsOutput:
             result = await main_module.validate_accounts(mock_session, mock_accounts)
 
         assert [acc.name for acc in result.valid_accounts] == ["ACC_1"]
+
+    @pytest.mark.asyncio
+    async def test_expired_cookie_error_names_account_and_rotation(
+        self, mock_session, mock_accounts
+    ):
+        """-100: the error says the cookie expired and, when metadata is
+        known, whose account it is and when it was last rotated."""
+        checks = [
+            {"valid": True, "email_mask": "v****@example.com", "error": None},
+            {
+                "valid": False,
+                "status": "invalid_credentials",
+                "email_mask": None,
+                "error": "cookie hết hạn, cần lấy lại",
+            },
+        ]
+        metadata = {"ACC_2": {"display_name": "Phụ", "last_rotated": "2026-11-20"}}
+        with (
+            patch("src.main.check_cookie", side_effect=checks),
+            patch("src.main.log_print"),
+        ):
+            result = await main_module.validate_accounts(
+                mock_session, mock_accounts, metadata
+            )
+
+        assert [acc.name for acc in result.valid_accounts] == ["ACC_1"]
+        assert result.errors == [
+            "ACC_2 · cookie hết hạn, cần lấy lại (Phụ · đổi cookie lần cuối 2026-11-20)"
+        ]
 
 
 class TestMainReporting:

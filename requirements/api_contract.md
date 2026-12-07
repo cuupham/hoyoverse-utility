@@ -4,8 +4,8 @@ This document describes the client's current executable contract, not a publishe
 
 ## Ownership
 
-- [config.py](../src/config.py): typed endpoint groups, origins, static headers, RPC values and account-wide page metadata.
-- [game.py](../src/models/game.py): game IDs, activity IDs, game_biz, sign_game and region mappings. Reverse lookups derive from these definitions.
+- [config.py](../src/config.py): shared endpoints, origins, static headers, RPC values and account-wide page metadata.
+- [games.json](../src/games.json) (loaded by [game.py](../src/models/game.py)): game IDs, activity IDs, game_biz, sign_game, per-game endpoint URLs and region mappings. Reverse lookups derive from these definitions.
 - [request_builder.py](../src/api/request_builder.py): consistent Windows desktop Chrome headers, RPC metadata, page info and sign request construction.
 - [client.py](../src/api/client.py): request_json HTTP/JSON transport and parse_provider_envelope provider validation.
 - [results.py](../src/models/results.py): typed transport/provider/application outcomes.
@@ -24,7 +24,7 @@ Uses account-wide page information (build_page_info without a game) and source i
 
 ## Check-in information and sign
 
-Owner: [checkin.py](../src/api/checkin.py), URLS.checkin_info / URLS.checkin_sign.
+Owner: [checkin.py](../src/api/checkin.py), GameInfo.checkin_info_url / GameInfo.checkin_sign_url (from games.json).
 
 Info GET supplies act_id and RPC_LANGUAGE, with signgame derived from the selected game. It requires a real boolean is_sign and a nonnegative integer total_sign_day. The known no-character retcode (-10002) is classified at this API boundary; presentation never guesses from English text.
 
@@ -52,7 +52,7 @@ Requires a list of role objects. Supported roles need valid game_biz, string reg
 
 ## Redemption
 
-Owner: [redeem_exchange.py](../src/api/redeem_exchange.py), URLS.redeem, mutating GET with retry=false.
+Owner: [redeem_exchange.py](../src/api/redeem_exchange.py), GameInfo.redeem_url (from games.json), mutating GET with retry=false.
 
 Wire params remain cdkey, game_biz, lang, region, t and uid. REDEEM_LANG is distinct from RPC_LANGUAGE. Short region codes are resolved through REGIONS before calling the provider. Successful null data is allowed for this acknowledgment; nonzero retcodes preserve message/retcode with error_kind=provider.
 

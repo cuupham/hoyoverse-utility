@@ -9,6 +9,8 @@ on:
 permissions:
   contents: read
 
+# Một instance tại một thời điểm; run mới xếp hàng chờ, không hủy run đang
+# điểm danh/redeem dở (thao tác không idempotent).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
