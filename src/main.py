@@ -15,8 +15,6 @@ from src.api.redeem_exchange import run_redeem_for_account
 from src.api.redeem_fetch import fetch_all_uids, fetch_cdkeys
 from src.config import (
     KNOWN_NON_FATAL_REDEEM_RETCODES,
-    STATUS_ERROR,
-    STATUS_UNVERIFIED,
     SYSTEM_MESSAGES,
 )
 from src.models.account import Account
@@ -31,7 +29,6 @@ from src.models.results import (
     RedemptionResults,
 )
 from src.utils.display import (
-    INDENT,
     display_checkin,
     display_failures,
     display_redeem,
@@ -85,14 +82,11 @@ async def validate_accounts(
     verified = 0
     errors = []
     email_masks: dict[str, str | None] = {}
-    name_w = max(len(acc.name) for acc in accounts) + 2
-    lines = []
     for acc, result in zip(accounts, results):
         email_masks[acc.name] = result.get("email_mask")
         if result["valid"]:
             valid_accounts.append(acc)
             verified += 1
-            detail = result["email_mask"]
         else:
             error_text = result["error"] or SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"]
             if result.get("status") == "invalid_credentials":
@@ -116,17 +110,7 @@ async def validate_accounts(
             errors.append(f"{acc.name} · {error_text}")
             if result.get("status") == "check_failed":
                 valid_accounts.append(acc)
-                detail = STATUS_UNVERIFIED
-            else:
-                detail = STATUS_ERROR
-        lines.append(f"{INDENT}{acc.name:<{name_w}}{detail}")
 
-    log_print(
-        SYSTEM_MESSAGES["SECTION_ACCOUNTS"].format(valid=verified, total=len(accounts))
-    )
-    for line in lines:
-        log_print(line)
-    log_print()
     return AccountValidationResult(valid_accounts, errors, email_masks)
 
 
