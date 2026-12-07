@@ -21,6 +21,7 @@ from src.config import (
 from src.models.account import Account
 from src.models.game import REGIONS, Game
 from src.models.results import RedeemResult
+from src.utils.known_failures import KnownFailuresStore
 from src.utils.timekeeping import unix_ms
 
 
@@ -143,17 +144,41 @@ async def redeem_codes_for_region(
     uid: str,
     codes: list[str],
     cooldown: RedeemCooldown | None = None,
+    known_failures: KnownFailuresStore | None = None,
 ) -> dict[str, RedeemResult]:
     """Attempt every code in a region, sequentially and with the configured delay.
 
     The wait before a code is the configured delay or the remaining
     provider-advised cooldown, whichever is longer; the first code of a
     region still honours a cooldown left over from an earlier region.
+    A code in the known-failure list is skipped without calling the
+    provider (and without the delay): its result carries
+    ``skipped_known_failure`` so callers can tell it apart from a
+    success and from a fresh failure.
     """
     shared = cooldown or RedeemCooldown()
     results: dict[str, RedeemResult] = {}
 
     for i, code in enumerate(codes):
+        known_entry = (
+            known_failures.lookup_entry(account.name, game, region_code, code)
+            if known_failures is not None
+            else None
+        )
+        if known_entry is not None:
+            known_retcode = int(known_entry["retcode"])
+            known_message = str(known_entry.get("message") or "")
+            message = f"{SYSTEM_MESSAGES['REDEEM_SKIPPED_KNOWN']} [{known_retcode}]" + (
+                f" · {known_message}" if known_message else ""
+            )
+            results[code] = RedeemResult(
+                success=False,
+                message=message,
+                retcode=known_retcode,
+                error_kind="provider",
+                skipped_known_failure=True,
+            )
+            continue
         if i == 0:
             await shared.wait()
         else:
@@ -172,6 +197,7 @@ async def _redeem_game_for_account(
     codes: list[str],
     game_uids: dict[str, str],
     cooldown: RedeemCooldown | None = None,
+    known_failures: KnownFailuresStore | None = None,
 ) -> dict[str, dict[str, RedeemResult]]:
     """Redeem codes cho 1 game với tất cả regions.
 
@@ -183,7 +209,14 @@ async def _redeem_game_for_account(
 
     for region, uid in game_uids.items():
         region_result = await redeem_codes_for_region(
-            session, account, game, region, uid, codes, cooldown=shared
+            session,
+            account,
+            game,
+            region,
+            uid,
+            codes,
+            cooldown=shared,
+            known_failures=known_failures,
         )
         game_results[region] = region_result
 
@@ -195,6 +228,7 @@ async def run_redeem_for_account(
     account: Account,
     cdkeys: dict[Game, list[str]],
     uids: dict[Game, dict[str, str]],
+    known_failures: KnownFailuresStore | None = None,
 ) -> dict[Game, dict[str, dict[str, RedeemResult]]]:
     """Chạy redeem cho 1 account với tất cả games/regions.
 
@@ -214,7 +248,15 @@ async def run_redeem_for_account(
 
     cooldown = RedeemCooldown()
     tasks = [
-        _redeem_game_for_account(session, account, game, codes, game_uids, cooldown)
+        _redeem_game_for_account(
+            session,
+            account,
+            game,
+            codes,
+            game_uids,
+            cooldown,
+            known_failures=known_failures,
+        )
         for game, codes, game_uids in games_to_redeem
     ]
 

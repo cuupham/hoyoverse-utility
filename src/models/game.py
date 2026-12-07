@@ -19,6 +19,12 @@ class GameInfo:
     game_biz: str
     sign_game: str
     page_type: str = ""
+    # Sign flow variant: True sends `lang` in the query string (and the
+    # extra app headers) and omits it from the body; False sends `lang`
+    # in the body instead. Genshin uses the query variant, Star Rail and
+    # ZZZ the body variant. A new game picks its variant here instead of
+    # adding a `game is Game.X` branch in the request builder.
+    sign_lang_in_query: bool = False
 
 
 class Game(Enum):
@@ -32,6 +38,7 @@ class Game(Enum):
         act_id="e202102251931481",
         game_biz="hk4e_global",
         sign_game="hk4e",
+        sign_lang_in_query=True,
     )
     STAR_RAIL = GameInfo(
         code="sr",
