@@ -1,10 +1,9 @@
 name: Daily Check-in
 
 on:
-  schedule:
-    # 4:45 sáng giờ Việt Nam (GMT+7) = 21:45 UTC ngày hôm trước
-    - cron: '45 21 * * *'
-  workflow_dispatch:  # Cho phép chạy manual
+  # Không dùng schedule của GitHub Actions (thường trễ nhiều giờ).
+  # Scheduler bên ngoài (Bé Mít) gọi workflow_dispatch lúc 4:45 sáng giờ Việt Nam.
+  workflow_dispatch:
 
 permissions:
   contents: read

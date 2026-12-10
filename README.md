@@ -40,10 +40,10 @@ The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed
    3. Copy the full `Cookie:` header value
 3. **Set up the live environment.** In your fork, open *Settings* → *Environments* and create `live`. Under *Deployment branches and tags*, allow only the default branch (normally `main`). Add the cookie as an environment secret named `ACC_1`. Repeat with `ACC_2` through `ACC_4` for more accounts. If you previously added repository-level account secrets, remove those copies after verifying the environment secrets work.
 4. **Enable workflows:** GitHub disables workflows on a fresh fork. Open the *Actions* tab and click *I understand my workflows, go ahead and enable them*.
-5. **Run:** *Actions* → *Daily Check-in* → *Run workflow* on the default branch. The workflow is scheduled for **04:45 (UTC+7)** each day.
+5. **Run:** *Actions* → *Daily Check-in* → *Run workflow* on the default branch. The workflow has no built-in schedule: an external scheduler triggers it via `workflow_dispatch` at **04:45 (UTC+7)** each day (GitHub's own `schedule` trigger drifted by hours, so it was removed). To run it yourself, use *Run workflow* or call the `workflow_dispatch` API from your own cron.
 6. **Check the report tables** in the run's job summary (and the `results/*.json` artifact) — done in seconds.
 
-> ⏰ **Keep the schedule alive:** GitHub automatically disables scheduled workflows after 60 days without repository activity, and scheduled runs may start hours late, or not run at all on a given day — observed starts have drifted by hours from the 04:45 target, and some UTC dates have no scheduled run. If the daily run stops appearing, re-enable it under *Actions* → *Daily Check-in* → *Enable workflow* (a manual run or any commit also resets the timer). A failed run emails you through GitHub's normal notifications, so leave *Settings → Notifications → Actions* on.
+> ⏰ A failed run emails you through GitHub's normal notifications, so leave *Settings → Notifications → Actions* on.
 
 > 🔐 Your cookie lives only in encrypted [GitHub Secrets](https://docs.github.com/en/actions/security-guides/using-secrets-in-github-actions) and is sent exclusively to official HoYoLAB API endpoints. Never paste cookies into issues or logs.
 
