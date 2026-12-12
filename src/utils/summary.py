@@ -9,6 +9,7 @@ from src.config import SYSTEM_MESSAGES
 from src.models.game import Game
 from src.models.results import CheckinResults, RedeemResult, RedemptionResults
 from src.utils.display import checkin_label, format_result_line
+from src.utils.sanitize import mask_sensitive, redact_sensitive
 
 SUMMARY_PATH_ENV = "GITHUB_STEP_SUMMARY"
 
@@ -31,11 +32,14 @@ def _cell(text: str) -> str:
     return text.replace("|", "/").replace("\n", " ").replace("\r", " ")
 
 
-def _redeem_status_label(result: RedeemResult) -> str:
+def _redeem_status_label(result: RedeemResult, code: str) -> str:
     if result.get("skipped_known_failure"):
         label = "⏭️ " + SYSTEM_MESSAGES["REDEEM_SKIPPED_KNOWN"]
         message = result.get("message", "")
-        detail = message.removeprefix(SYSTEM_MESSAGES["REDEEM_SKIPPED_KNOWN"]).strip()
+        detail = redact_sensitive(
+            message.removeprefix(SYSTEM_MESSAGES["REDEEM_SKIPPED_KNOWN"]).strip(),
+            [code],
+        )
         return f"{label} {detail}" if detail else label
     if result.get("success"):
         return "✅ " + SYSTEM_MESSAGES["REDEEM_SUCCESS"]
@@ -43,12 +47,12 @@ def _redeem_status_label(result: RedeemResult) -> str:
         return "❌ " + SYSTEM_MESSAGES["REDEEM_OUTCOME_UNKNOWN"]
     retcode = result.get("retcode")
     prefix = f"[{retcode}] " if retcode is not None else ""
-    return f"❌ {prefix}{result.get('message', '')}"
+    return f"❌ {prefix}{redact_sensitive(result.get('message', ''), [code])}"
 
 
 def _redeem_section(redeem_results: RedemptionResults) -> list[str]:
-    """Full redeem table: no truncation — the summary is a view of the
-    run result JSON, so it must not lose data the file keeps."""
+    """Redeem table with masked codes: the summary is a public surface,
+    so full redeem codes never appear here (nor echoed in messages)."""
     rows: list[str] = []
     skipped = 0
     for account, games in redeem_results.items():
@@ -59,8 +63,8 @@ def _redeem_section(redeem_results: RedemptionResults) -> list[str]:
                         skipped += 1
                     rows.append(
                         f"| {_cell(account)} | {_cell(game.value.name)} | "
-                        f"{_cell(region)} | {_cell(code)} | "
-                        f"{_cell(_redeem_status_label(result))} |"
+                        f"{_cell(region)} | {_cell(mask_sensitive(code))} | "
+                        f"{_cell(_redeem_status_label(result, code))} |"
                     )
     if not rows:
         return []
@@ -101,7 +105,20 @@ def build_summary(
     if redeem_results:
         lines += _redeem_section(redeem_results)
     if failures:
-        lines += ["", *(f"- {_code_span(failure)}" for failure in failures)]
+        known_codes = [
+            code
+            for games in (redeem_results or {}).values()
+            for regions in games.values()
+            for codes in regions.values()
+            for code in codes
+        ]
+        lines += [
+            "",
+            *(
+                f"- {_code_span(redact_sensitive(failure, known_codes))}"
+                for failure in failures
+            ),
+        ]
     return "\n".join(lines) + "\n"
 
 

@@ -223,7 +223,7 @@ class TestDisplayCdkeys:
             display_cdkeys(cdkeys)
 
         output = "\n".join(lines)
-        assert "CODE1, CODE2" in output  # comma separated, not Python list
+        assert "CODE1" not in output and "CODE2" not in output  # codes never logged
         assert "2 codes" in output
         assert "1 code" in output  # singular
         assert SYSTEM_MESSAGES["SYSTEM_NO_CODES"] in output
@@ -291,8 +291,8 @@ class TestDisplayRedeemResults:
 
         output = "\n".join(lines)
         assert "[Honkai: Star Rail]" in output
-        assert "CODE1" in output
-        assert "CODE2" in output
+        assert "CODE1" not in output and "CODE2" not in output
+        assert "***DE1" in output and "***DE2" in output
         assert "ACC_1" in output
 
     def test_account_name_hidden_when_same(self):
@@ -376,7 +376,7 @@ class TestDisplayRedeem:
 
         output = "\n".join(lines)
         assert SYSTEM_MESSAGES["SECTION_REDEEM"] in output
-        assert "CODE1" in output
+        assert "CODE1" not in output
         assert "UIDs" in output
 
 
@@ -408,6 +408,6 @@ class TestDisplayTruncation:
             display_redeem_results(results_map)
 
         # Tìm dòng data chứa ".." (truncated)
-        data_lines = [l for l in lines if "CODE1" in l or ".." in l]
+        data_lines = [l for l in lines if "***DE1" in l or ".." in l]
         # Status phải bị truncate vì quá dài
         assert any(".." in l for l in data_lines)

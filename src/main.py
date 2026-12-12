@@ -36,6 +36,7 @@ from src.utils.environment import (
 from src.utils.known_failures import KnownFailuresStore
 from src.utils.logger import ctx, log_error
 from src.utils.result_file import build_run_result, write_run_result
+from src.utils.sanitize import mask_sensitive, redact_sensitive
 from src.utils.summary import write_job_summary
 
 if TYPE_CHECKING:
@@ -233,8 +234,9 @@ def _redeem_failures(redeem_results: RedemptionResults) -> list[str]:
                     if result.get("retcode") in KNOWN_NON_FATAL_REDEEM_RETCODES:
                         continue
                     failures.append(
-                        f"{account} · {game.value.name} · {region} · {code} · "
-                        f"{_describe(result)}"
+                        f"{account} · {game.value.name} · {region} · "
+                        f"{mask_sensitive(code)} · "
+                        f"{redact_sensitive(_describe(result), [code])}"
                     )
     return failures
 

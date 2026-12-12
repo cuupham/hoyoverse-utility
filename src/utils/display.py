@@ -12,6 +12,7 @@ from src.config import (
 from src.models.game import Game
 from src.models.results import CheckinResult, CheckinResults, RedeemResult
 from src.utils.logger import log_error, log_print
+from src.utils.sanitize import mask_sensitive, redact_sensitive
 
 INDENT = "  "
 
@@ -105,10 +106,8 @@ def display_cdkeys(cdkeys: dict[Game, list[str]]) -> None:
     """Hiển thị danh sách CDKeys đã fetch."""
     for game, codes in cdkeys.items():
         if codes:
-            codes_str = ", ".join(codes)
-            log_print(
-                f"{INDENT}{game.value.name}: {_plural(len(codes), 'code')} [{codes_str}]"
-            )
+            # Count only: full codes must not reach the public workflow log.
+            log_print(f"{INDENT}{game.value.name}: {_plural(len(codes), 'code')}")
         else:
             log_print(
                 f"{INDENT}{game.value.name}: {SYSTEM_MESSAGES['SYSTEM_NO_CODES']}"
@@ -131,7 +130,7 @@ def display_uids(account_uids: dict[str, dict[Game, dict[str, str]]]) -> None:
             log_print(f"{INDENT}{acc_name}: {SYSTEM_MESSAGES['SYSTEM_NO_UIDS']}")
 
 
-def _short_redeem_status(res: RedeemResult) -> str:
+def _short_redeem_status(res: RedeemResult, codes: list[str] | None = None) -> str:
     """Rút gọn status redeem cho table display."""
     if res.get("skipped_known_failure"):
         return SYSTEM_MESSAGES["REDEEM_SKIPPED_KNOWN"]
@@ -141,7 +140,8 @@ def _short_redeem_status(res: RedeemResult) -> str:
         return SYSTEM_MESSAGES["REDEEM_OUTCOME_UNKNOWN"]
     retcode = res.get("retcode")
     prefix = f"[{retcode}] " if retcode is not None else ""
-    return f"{STATUS_ERROR} {prefix}{res.get('message', 'Error')}"
+    message = redact_sensitive(res.get("message", "Error"), codes or [])
+    return f"{STATUS_ERROR} {prefix}{message}"
 
 
 def display_redeem_results(
@@ -171,7 +171,7 @@ def display_redeem_results(
         # Tính column widths
         acc_w = max(7, max(len(r[0]) for r in rows)) + 2
         reg_w = max(6, max(len(r[1]) for r in rows)) + 2
-        code_w = max(max(len(c) for c in codes), 14) + 2
+        code_w = max(max(len(mask_sensitive(c)) for c in codes), 14) + 2
 
         # Game header
         log_print(f"[{game.value.name}]")
@@ -179,7 +179,7 @@ def display_redeem_results(
         # Table header
         header = f"{'Account':<{acc_w}}{'Region':<{reg_w}}"
         for code in codes:
-            header += f"{code:<{code_w}}"
+            header += f"{mask_sensitive(code):<{code_w}}"
         log_print(header)
 
         # Table rows — ẩn account name khi trùng row trước
@@ -191,7 +191,7 @@ def display_redeem_results(
                 res: RedeemResult = codes_res.get(code) or RedeemResult(
                     success=False, message=""
                 )
-                status = _short_redeem_status(res)
+                status = _short_redeem_status(res, codes)
                 if len(status) > code_w - 2:
                     status = status[: code_w - 4] + ".."
                 row += f"{status:<{code_w}}"
