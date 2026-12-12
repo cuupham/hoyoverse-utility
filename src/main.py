@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from src.api.checkin import check_cookie, run_checkin_for_account
-from src.api.client import create_session
+from src.api.client import HttpSession, create_session
 from src.api.redeem_exchange import run_redeem_for_account
 from src.api.redeem_fetch import fetch_all_uids, fetch_cdkeys
 from src.config import (
@@ -39,12 +39,10 @@ from src.utils.result_file import build_run_result, write_run_result
 from src.utils.sanitize import mask_sensitive, redact_sensitive
 from src.utils.summary import write_job_summary
 
-if TYPE_CHECKING:
-    import aiohttp
 
 
 async def validate_accounts(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     accounts: list[Account],
     metadata: dict[str, dict[str, str]] | None = None,
 ) -> AccountValidationResult:
@@ -98,7 +96,7 @@ async def validate_accounts(
 
 
 async def run_checkin(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     accounts: list[Account],
 ) -> CheckinResults:
     """Chạy check-in cho tất cả accounts song song."""
@@ -108,7 +106,7 @@ async def run_checkin(
 
 
 async def _fetch_cdkeys_with_fallback(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     accounts: list[Account],
 ) -> dict[Game, ProviderResult[list[str]]]:
     """Retry empty/failed games with another account, preserving other games."""
@@ -128,7 +126,7 @@ async def _fetch_cdkeys_with_fallback(
 
 
 async def fetch_redemption_data(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     accounts: list[Account],
 ) -> RedemptionData:
     """Fetch dữ liệu nền (CDKeys và UIDs) cho tất cả accounts."""
@@ -162,7 +160,7 @@ async def fetch_redemption_data(
 
 
 async def run_redeem_for_all(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     accounts: list[Account],
     cdkeys: dict[Game, list[str]],
     account_uids: dict[str, dict[Game, dict[str, str]]],
