@@ -101,7 +101,6 @@ class TestBuildSummary:
         row = next(line for line in summary.splitlines() if "***DE1" in line)
         assert row.count("|") == 6
 
-
     def test_failure_echoing_code_is_redacted(self):
         redeem = {
             "ACC_1": {
