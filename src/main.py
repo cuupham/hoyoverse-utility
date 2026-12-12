@@ -7,8 +7,6 @@ import asyncio
 import os
 import sys
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
-
 from src.api.checkin import check_cookie, run_checkin_for_account
 from src.api.client import HttpSession, create_session
 from src.api.redeem_exchange import run_redeem_for_account
@@ -38,7 +36,6 @@ from src.utils.logger import ctx, log_error
 from src.utils.result_file import build_run_result, write_run_result
 from src.utils.sanitize import mask_sensitive, redact_sensitive
 from src.utils.summary import write_job_summary
-
 
 
 async def validate_accounts(
