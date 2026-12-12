@@ -65,4 +65,4 @@ jobs:
           name: run-result-${{ github.run_id }}
           path: results/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7

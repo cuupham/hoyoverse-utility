@@ -392,7 +392,7 @@ class TestMainExitPaths:
         data = json.loads(files[0].read_text(encoding="utf-8"))
         assert data["run"]["exit_code"] == 0
         assert len(data["redeem"]) == 1
-        assert data["redeem"][0]["code"] == "CODE1"
+        assert "code" not in data["redeem"][0]
         assert data["redeem"][0]["success"] is True
 
     @pytest.mark.asyncio
