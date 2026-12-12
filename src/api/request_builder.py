@@ -13,7 +13,7 @@ from src.config import (
     RPC_SHOW_TRANSLATED,
     RPC_SYS_VERSION,
 )
-from src.constants import CHROME_VERSION, JSON_SEPARATORS
+from src.constants import CHROME_VERSION, JSON_SEPARATORS, SEC_CH_UA
 from src.models.account import Account
 from src.models.game import Game, GameInfo
 from src.utils.timekeeping import current_hour, rpc_weekday
@@ -23,7 +23,7 @@ def generate_browser_headers() -> dict[str, str]:
     """Fixed Windows desktop Chrome profile matching the TLS target.
 
     The version is locked to IMPERSONATE_TARGET (see src/constants.py):
-    a random User-Agent over a chrome150 ClientHello would itself be a
+    a random User-Agent over a chrome152 ClientHello would itself be a
     fingerprint mismatch, so this must never be randomized.
     """
     return {
@@ -31,11 +31,8 @@ def generate_browser_headers() -> dict[str, str]:
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
             f"(KHTML, like Gecko) Chrome/{CHROME_VERSION}.0.0.0 Safari/537.36"
         ),
-        # Exact brand list curl_cffi's chrome150 preset sends.
-        "sec-ch-ua": (
-            f'"Not;A=Brand";v="8", "Chromium";v="{CHROME_VERSION}", '
-            f'"Google Chrome";v="{CHROME_VERSION}"'
-        ),
+        # Exact brand list of the impersonation preset (constants.py).
+        "sec-ch-ua": SEC_CH_UA,
         "sec-ch-ua-mobile": "?0",
         "sec-ch-ua-platform": '"Windows"',
     }

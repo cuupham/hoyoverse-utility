@@ -1,7 +1,7 @@
 """Browser headers are locked to the TLS impersonation target."""
 
 from src.api.request_builder import BROWSER_HEADERS, generate_browser_headers
-from src.constants import CHROME_VERSION, IMPERSONATE_TARGET
+from src.constants import CHROME_VERSION, IMPERSONATE_TARGET, SEC_CH_UA
 
 
 class TestGenerateBrowserHeaders:
@@ -13,11 +13,12 @@ class TestGenerateBrowserHeaders:
         assert "sec-ch-ua-platform" in headers
 
     def test_version_locked_to_impersonate_target(self):
-        # A chrome150 ClientHello under another UA version is itself a
+        # A chrome152 ClientHello under another UA version is itself a
         # fingerprint mismatch; all three must move together.
         assert IMPERSONATE_TARGET == f"chrome{CHROME_VERSION}"
         headers = generate_browser_headers()
         assert f"Chrome/{CHROME_VERSION}.0.0.0" in headers["user-agent"]
+        assert headers["sec-ch-ua"] == SEC_CH_UA
         assert f'"Chromium";v="{CHROME_VERSION}"' in headers["sec-ch-ua"]
         assert f'"Google Chrome";v="{CHROME_VERSION}"' in headers["sec-ch-ua"]
 
