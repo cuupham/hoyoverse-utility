@@ -1,10 +1,7 @@
 """Construct consistent browser/RPC headers and game-specific sign requests."""
 
 import json
-import re
 from typing import Literal
-
-from fake_useragent import UserAgent
 
 from src.config import (
     COMMON_HEADERS,
@@ -16,28 +13,29 @@ from src.config import (
     RPC_SHOW_TRANSLATED,
     RPC_SYS_VERSION,
 )
-from src.constants import DEFAULT_CHROME_VERSION, JSON_SEPARATORS
+from src.constants import CHROME_VERSION, JSON_SEPARATORS
 from src.models.account import Account
 from src.models.game import Game, GameInfo
 from src.utils.timekeeping import current_hour, rpc_weekday
 
 
 def generate_browser_headers() -> dict[str, str]:
-    """Choose one Windows desktop Chrome profile matching all declared hints."""
-    fallback = (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        f"(KHTML, like Gecko) Chrome/{DEFAULT_CHROME_VERSION}.0.0.0 Safari/537.36"
-    )
-    user_agent = UserAgent(
-        browsers=["Chrome"], os=["Windows"], platforms=["desktop"], fallback=fallback
-    ).chrome
-    if "Windows NT 10.0" not in user_agent or "Mobile" in user_agent:
-        user_agent = fallback
-    match = re.search(r"Chrome/(\d+)", user_agent)
-    version = match.group(1) if match else DEFAULT_CHROME_VERSION
+    """Fixed Windows desktop Chrome profile matching the TLS target.
+
+    The version is locked to IMPERSONATE_TARGET (see src/constants.py):
+    a random User-Agent over a chrome150 ClientHello would itself be a
+    fingerprint mismatch, so this must never be randomized.
+    """
     return {
-        "user-agent": user_agent,
-        "sec-ch-ua": f'"Chromium";v="{version}", "Google Chrome";v="{version}", "Not_A Brand";v="99"',
+        "user-agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            f"(KHTML, like Gecko) Chrome/{CHROME_VERSION}.0.0.0 Safari/537.36"
+        ),
+        # Exact brand list curl_cffi's chrome150 preset sends.
+        "sec-ch-ua": (
+            f'"Not;A=Brand";v="8", "Chromium";v="{CHROME_VERSION}", '
+            f'"Google Chrome";v="{CHROME_VERSION}"'
+        ),
         "sec-ch-ua-mobile": "?0",
         "sec-ch-ua-platform": '"Windows"',
     }
