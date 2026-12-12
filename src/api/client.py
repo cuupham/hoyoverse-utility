@@ -235,7 +235,9 @@ async def request_json(
                             RATE_LIMIT_DELAY_SECONDS if resp.status == 429 else delay
                         )
                         delay = _retry_after(
-                            resp.headers.get("Retry-After") or resp.headers.get("retry-after"), default_delay
+                            resp.headers.get("Retry-After")
+                            or resp.headers.get("retry-after"),
+                            default_delay,
                         )
                         last_error = f"HTTP {resp.status} after {attempt + 1} attempts"
                         failure = {
@@ -260,7 +262,11 @@ async def request_json(
                         data = await resp.json()
                         return {"success": True, "data": data, "status": resp.status}
 
-        except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, ConnectionError):
+        except (
+            aiohttp.ClientConnectionError,
+            aiohttp.ClientPayloadError,
+            ConnectionError,
+        ):
             last_error = SYSTEM_MESSAGES["ERR_NETWORK"]
             failure = {"success": False, "error": "network", "message": last_error}
 
@@ -334,9 +340,7 @@ class _CurlRequestContext:
             # Includes connection drops mid-response: callers treat this
             # as network/outcome-unknown and never blindly resubmit.
             raise ConnectionError(error.__class__.__name__) from error
-        return _CurlResponse(
-            resp.status_code, dict(resp.headers.items()), resp.content
-        )
+        return _CurlResponse(resp.status_code, dict(resp.headers.items()), resp.content)
 
     async def __aexit__(
         self,
@@ -352,9 +356,7 @@ class _CurlSession:
 
     impersonate = IMPERSONATE_TARGET
 
-    def request(
-        self, method: str, url: str, **kwargs: Any
-    ) -> _CurlRequestContext:
+    def request(self, method: str, url: str, **kwargs: Any) -> _CurlRequestContext:
         return _CurlRequestContext(method, url, kwargs)
 
     async def __aenter__(self) -> "_CurlSession":
