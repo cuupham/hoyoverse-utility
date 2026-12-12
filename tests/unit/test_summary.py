@@ -79,7 +79,8 @@ class TestBuildSummary:
         assert "### Redeem" in summary
         assert "This Redemption Code is already in use" in summary
         assert "1 lượt bỏ qua" in summary
-        assert "| ACC_1 | Genshin Impact | asia | USED |" in summary
+        assert "| ACC_1 | Genshin Impact | asia | ***SED |" in summary
+        assert "CODE1" not in summary and "USED" not in summary
 
     def test_redeem_cells_cannot_break_table(self):
         redeem = {
@@ -96,8 +97,30 @@ class TestBuildSummary:
             }
         }
         summary = build_summary(RESULTS, [], 1.0, redeem)
-        row = next(line for line in summary.splitlines() if "CODE1" in line)
+        assert "CODE1" not in summary
+        row = next(line for line in summary.splitlines() if "***DE1" in line)
         assert row.count("|") == 6
+
+
+    def test_failure_echoing_code_is_redacted(self):
+        redeem = {
+            "ACC_1": {
+                Game.GENSHIN: {
+                    "asia": {
+                        "SECRETCODE9": {
+                            "success": False,
+                            "message": "rejected SECRETCODE9",
+                            "retcode": -1,
+                        }
+                    }
+                }
+            }
+        }
+        summary = build_summary(
+            RESULTS, ["ACC_1 · asia · SECRETCODE9 · boom"], 1.0, redeem
+        )
+        assert "SECRETCODE9" not in summary
+        assert "***DE9" in summary
 
 
 class TestWriteJobSummary:
