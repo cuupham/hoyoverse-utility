@@ -758,3 +758,24 @@ class TestMainReporting:
         data = json.loads(files[0].read_text(encoding="utf-8"))
         assert data["run"]["exit_code"] == 1
         assert data["failures"] == failures
+
+
+class TestRedeemFailuresRedaction:
+    def test_failure_masks_code_and_echo(self):
+        redeem = {
+            "ACC_1": {
+                Game.GENSHIN: {
+                    "asia": {
+                        "SECRETCODE9": {
+                            "success": False,
+                            "message": "rejected SECRETCODE9",
+                            "retcode": -2001,
+                        }
+                    }
+                }
+            }
+        }
+        failures = main_module._redeem_failures(redeem)
+        assert len(failures) == 1
+        assert "SECRETCODE9" not in failures[0]
+        assert "***DE9" in failures[0]
