@@ -6,7 +6,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    import aiohttp  # Chỉ import khi type checker chạy, không import runtime
+    from src.api.client import HttpSession
 
 from src.api.client import parse_provider_envelope, request_json
 from src.api.request_builder import (
@@ -81,7 +81,7 @@ def _unknown_result(
 
 
 async def _reconcile_sign(
-    session: aiohttp.ClientSession, account: Account, game: Game
+    session: HttpSession, account: Account, game: Game
 ) -> CheckinResult | None:
     confirmed = await get_checkin_info(session, account, game)
     if confirmed["error"] or not confirmed["is_sign"]:
@@ -90,7 +90,7 @@ async def _reconcile_sign(
 
 
 async def check_cookie(
-    session: aiohttp.ClientSession, account: Account
+    session: HttpSession, account: Account
 ) -> CookieValidationResult:
     """Kiểm tra cookie còn hợp lệ không."""
     headers = build_rpc_headers(
@@ -131,7 +131,7 @@ async def check_cookie(
 
 
 async def get_checkin_info(
-    session: aiohttp.ClientSession, account: Account, game: Game
+    session: HttpSession, account: Account, game: Game
 ) -> CheckinInfoResult:
     """Kiểm tra đã điểm danh chưa."""
     game_info = game.value
@@ -181,7 +181,7 @@ async def get_checkin_info(
 
 
 async def do_checkin(
-    session: aiohttp.ClientSession, account: Account, game: Game
+    session: HttpSession, account: Account, game: Game
 ) -> CheckinResult:
     """Thực hiện điểm danh."""
     game_info = game.value
@@ -284,7 +284,7 @@ async def do_checkin(
 
 
 async def run_checkin_for_account(
-    session: aiohttp.ClientSession, account: Account
+    session: HttpSession, account: Account
 ) -> dict[Game, CheckinResult]:
     """Chạy check-in cho 1 account với tất cả games."""
     tasks = [do_checkin(session, account, game) for game in Game]

@@ -33,7 +33,9 @@ jobs:
           cache: 'pip'
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          python -c "from curl_cffi import requests; assert requests.AsyncSession"
 
       - name: Restore known redeem failures
         uses: actions/cache@v5

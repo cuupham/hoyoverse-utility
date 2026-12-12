@@ -6,7 +6,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    import aiohttp
+    from src.api.client import HttpSession
 
 from src.api.client import parse_provider_envelope, request_json
 from src.api.request_builder import build_page_info, build_rpc_headers
@@ -61,7 +61,7 @@ class RedeemCooldown:
 
 
 async def exchange_cdkey(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     account: Account,
     game: Game,
     region_code: str,
@@ -136,7 +136,7 @@ async def exchange_cdkey(
 
 
 async def redeem_codes_for_region(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     account: Account,
     game: Game,
     region_code: str,
@@ -198,7 +198,7 @@ async def redeem_codes_for_region(
 
 
 async def _redeem_game_for_account(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     account: Account,
     game: Game,
     codes: list[str],
@@ -231,7 +231,7 @@ async def _redeem_game_for_account(
 
 
 async def run_redeem_for_account(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     account: Account,
     cdkeys: dict[Game, list[str]],
     uids: dict[Game, dict[str, str]],

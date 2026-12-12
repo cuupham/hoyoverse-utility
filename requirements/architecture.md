@@ -41,7 +41,7 @@ Models do not import HTTP builders or generate requests. `GameInfo` holds provid
 - Accounts and games can redeem concurrently. Regions within one account/game and codes within a region run sequentially, retaining the configured delay between codes.
 - Rejection of one code never suppresses another code or region. No undocumented global-expiry cache exists.
 - Request permits are shared within the active event loop and reset when a different loop is used. Jitter and retry backoff occur outside the semaphore.
-- A single shared aiohttp session reuses connections. `DummyCookieJar` prevents response cookies from crossing accounts; each request supplies its account cookie explicitly.
+- Requests run through curl_cffi impersonating Chrome (TLS/HTTP2 fingerprint, version locked to the User-Agent). Each request uses a fresh AsyncSession so response cookies cannot cross accounts; each request supplies its account cookie explicitly.
 - Safe GET/HEAD reads have bounded attempts. Sign POST and mutating redeem GET use one attempt. Ambiguous sign responses use an info read, never another POST.
 
 ## Single sources of truth

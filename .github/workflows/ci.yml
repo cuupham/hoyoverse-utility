@@ -53,6 +53,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -r requirements-dev.txt
+          python -c "from curl_cffi import requests; assert requests.AsyncSession"
 
       - name: Check formatting, lint and types
         run: |

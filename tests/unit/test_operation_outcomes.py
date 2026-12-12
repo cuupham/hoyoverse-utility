@@ -4,7 +4,7 @@ import asyncio
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -158,12 +158,12 @@ def test_generated_browser_profile_is_consistently_windows_desktop():
         assert headers["sec-ch-ua-mobile"] == "?0"
 
 
-def test_browser_generator_constrains_profile_selection():
-    agent = MagicMock(chrome="Mozilla/5.0 (Windows NT 10.0) Chrome/142.0")
-    with patch("src.api.request_builder.UserAgent", return_value=agent) as factory:
-        generate_browser_headers()
-    assert factory.call_args.kwargs["os"] == ["Windows"]
-    assert factory.call_args.kwargs["platforms"] == ["desktop"]
+def test_browser_profile_locked_to_tls_target():
+    from src.constants import CHROME_VERSION, IMPERSONATE_TARGET
+
+    headers = generate_browser_headers()
+    assert IMPERSONATE_TARGET == f"chrome{CHROME_VERSION}"
+    assert f"Chrome/{CHROME_VERSION}." in headers["user-agent"]
 
 
 def test_semaphore_is_not_reused_across_event_loops():
