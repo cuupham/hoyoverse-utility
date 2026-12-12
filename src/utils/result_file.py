@@ -8,9 +8,11 @@ started in the same second from overwriting each other. Markdown
 summaries and log tables are views rendered from this data, not the
 data itself.
 
-Safety: the file contains only account *names*, masked emails, game
-UIDs and public redeem codes. It never contains cookies, tokens,
-``account_id_v2`` or full email addresses. Writing the file must never
+Safety: the file contains only account *names*, masked emails and
+strongly masked game UIDs (``***`` plus the last three characters).
+Redeem codes are never written, and any code/UID echoed inside a
+failure or message string is redacted. It never contains cookies,
+tokens, ``account_id_v2`` or full email addresses. Writing the file must never
 change the run's exit code, so :func:`write_run_result` returns
 ``None`` instead of raising.
 """
@@ -61,6 +63,21 @@ def _redeem_status(result: RedeemResult) -> str:
     return "failed"
 
 
+def _mask_uid(uid: str | None) -> str | None:
+    """Strongly mask a game UID: only the last three characters stay."""
+    if not uid:
+        return None
+    return "***" + uid[-3:]
+
+
+def _redact(text: str, sensitive: list[str]) -> str:
+    """Remove redeem codes / full UIDs echoed inside free-text fields."""
+    for value in sensitive:
+        if value:
+            text = text.replace(value, "[redacted]")
+    return text
+
+
 def build_run_result(
     *,
     run_id: int | None,
@@ -77,6 +94,18 @@ def build_run_result(
     exit_code: int,
 ) -> dict[str, Any]:
     """Assemble the run document from the in-memory typed results."""
+    sensitive = [
+        code
+        for games in redeem_results.values()
+        for regions in games.values()
+        for codes in regions.values()
+        for code in codes
+    ] + [
+        uid
+        for games in account_uids.values()
+        for regions in games.values()
+        for uid in regions.values()
+    ]
     checkin: list[dict[str, Any]] = [
         {
             "account": account,
@@ -86,7 +115,7 @@ def build_run_result(
             "day": result.get("day"),
             "success": bool(result.get("success")),
             "retcode": result.get("retcode"),
-            "message": result.get("message", ""),
+            "message": _redact(result.get("message", ""), sensitive),
         }
         for account, games in checkin_results.items()
         for game, result in games.items()
@@ -97,15 +126,14 @@ def build_run_result(
             "game": game.value.code,
             "game_name": game.value.name,
             "region": region,
-            "uid": account_uids.get(account, {}).get(game, {}).get(region),
-            "code": code,
+            "uid": _mask_uid(account_uids.get(account, {}).get(game, {}).get(region)),
             "status": _redeem_status(result),
             "success": bool(result.get("success")),
             "retcode": result.get("retcode"),
             "error_kind": result.get("error_kind"),
             "outcome_unknown": bool(result.get("outcome_unknown")),
             "skipped_known_failure": bool(result.get("skipped_known_failure")),
-            "message": result.get("message", ""),
+            "message": _redact(result.get("message", ""), sensitive),
         }
         for account, games in redeem_results.items()
         for game, regions in games.items()
@@ -140,7 +168,7 @@ def build_run_result(
         ],
         "checkin": checkin,
         "redeem": redeem,
-        "failures": list(failures),
+        "failures": [_redact(failure, sensitive) for failure in failures],
         "summary": {
             "checkin_ok": sum(
                 entry["status"] in {"claimed", "already_claimed"} for entry in checkin
