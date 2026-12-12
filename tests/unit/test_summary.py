@@ -116,7 +116,12 @@ class TestBuildSummary:
                 }
             }
         }
-        summary = build_summary(RESULTS, ["ACC_1 · asia · SECRETCODE9 · boom"], 1.0, redeem)
+        summary = build_summary(
+            RESULTS,
+            ["ACC_1 · asia · SECRETCODE9 · boom"],
+            1.0,
+            redeem,
+        )
         assert "SECRETCODE9" not in summary
         assert "***DE9" in summary
 
