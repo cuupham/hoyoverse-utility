@@ -126,9 +126,7 @@ def build_run_result(
             "game": game.value.code,
             "game_name": game.value.name,
             "region": region,
-            "uid": _mask_uid(
-                account_uids.get(account, {}).get(game, {}).get(region)
-            ),
+            "uid": _mask_uid(account_uids.get(account, {}).get(game, {}).get(region)),
             "status": _redeem_status(result),
             "success": bool(result.get("success")),
             "retcode": result.get("retcode"),
