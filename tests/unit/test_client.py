@@ -71,11 +71,22 @@ class TestApiClient:
 
     @pytest.mark.asyncio
     async def test_session_isolation(self):
-        """Test session sử dụng DummyCookieJar"""
-        session = create_session()
-        from aiohttp import DummyCookieJar
+        """Impersonating session: chrome target, no shared cookie jar.
 
-        assert isinstance(session.cookie_jar, DummyCookieJar)
+        Each request runs in a fresh curl_cffi AsyncSession, so response
+        cookies can never cross accounts; the aiohttp fallback keeps
+        DummyCookieJar for the same reason.
+        """
+        from src.constants import IMPERSONATE_TARGET
+
+        session = create_session()
+        if hasattr(session, "impersonate"):
+            assert session.impersonate == IMPERSONATE_TARGET
+            assert not hasattr(session, "cookie_jar")
+        else:
+            from aiohttp import DummyCookieJar
+
+            assert isinstance(session.cookie_jar, DummyCookieJar)
         await session.close()
 
 
