@@ -94,13 +94,23 @@ class TestBuildRunResult:
 
     def test_redeem_statuses_and_uid(self):
         data = _data()
-        by_code = {entry["code"]: entry for entry in data["redeem"]}
-        assert by_code["CODE1"]["status"] == "success"
-        assert by_code["USED"]["status"] == "failed"
-        assert by_code["SKIP"]["status"] == "skipped_known_failure"
-        assert by_code["LOST"]["status"] == "unknown"
-        assert by_code["CODE1"]["uid"] == "800000001"
-        assert by_code["CODE1"]["skipped_known_failure"] is False
+        statuses = [entry["status"] for entry in data["redeem"]]
+        assert statuses == [
+            "success",
+            "failed",
+            "skipped_known_failure",
+            "unknown",
+        ]
+        assert data["redeem"][0]["uid"] == "***001"
+        assert data["redeem"][0]["skipped_known_failure"] is False
+
+    def test_no_full_uid_or_redeem_code_anywhere(self):
+        data = _data()
+        text = json.dumps(data)
+        assert "800000001" not in text
+        for code in ("CODE1", "USED", "SKIP", "LOST"):
+            assert code not in text
+        assert all("code" not in entry for entry in data["redeem"])
 
     def test_no_secret_fields(self):
         data = _data()
