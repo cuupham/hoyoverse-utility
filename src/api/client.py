@@ -319,8 +319,8 @@ class _CurlRequestContext:
 
         headers = dict(self._kwargs.get("headers") or {})
         # Strip preset navigation headers an XHR would not carry.
-        headers["Upgrade-Insecure-Requests"] = None  # type: ignore[dict-item]
-        headers["Sec-Fetch-User"] = None  # type: ignore[dict-item]
+        headers["Upgrade-Insecure-Requests"] = None
+        headers["Sec-Fetch-User"] = None
         try:
             async with curl_requests.AsyncSession(
                 impersonate=IMPERSONATE_TARGET
