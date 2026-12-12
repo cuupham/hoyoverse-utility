@@ -1,4 +1,13 @@
-"""HTTP Client - Retry logic, semaphore, và error handling
+"""HTTP Client - Chrome-impersonating transport, retry, error handling.
+
+Transport: curl_cffi impersonating a real Chrome (TLS ClientHello
+JA3/JA4 + HTTP/2 fingerprint), pinned in requirements.txt, with the
+User-Agent/sec-ch-ua version locked to the same Chrome release (see
+src/constants.py). If curl_cffi is unavailable the client falls back
+to aiohttp with a loud stderr warning -- that path has a Python TLS
+fingerprint and HTTP/1.1, so it is for local development only; the
+GitHub workflow installs the pinned dependency and fails fast if it
+cannot import.
 
 SECURITY WARNING: Never log cookies or sensitive headers.
 The 'headers' dict passed to request_json contains cookies - do not log it directly.
@@ -7,12 +16,14 @@ The 'headers' dict passed to request_json contains cookies - do not log it direc
 import asyncio
 import json
 import random  # nosec B311 - used for request pacing, not cryptography
+import sys
+from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Any, Mapping
+from types import TracebackType
+from typing import Any, Mapping, Protocol
 
 import aiohttp
-from aiohttp import ClientHandlerType
 
 from src.config import (
     CONNECT_TIMEOUT_SECONDS,
@@ -25,8 +36,25 @@ from src.config import (
     SEMAPHORE_LIMIT,
     SYSTEM_MESSAGES,
 )
+from src.constants import IMPERSONATE_TARGET
 from src.models.results import HttpCallResult, ProviderResult
 from src.utils.sanitize import sanitize_remote_text
+
+
+class HttpResponse(Protocol):
+    status: int
+    headers: Mapping[str, str]
+
+    async def json(self) -> Any: ...
+
+
+class HttpSession(Protocol):
+    """Session shape request_json needs; aiohttp and curl wrappers fit."""
+
+    def request(
+        self, method: str, url: str, **kwargs: Any
+    ) -> AbstractAsyncContextManager[HttpResponse]: ...
+
 
 # HTTP status codes that should trigger retry (transient server errors)
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
@@ -140,18 +168,8 @@ def _retry_after(value: str | None, default: float) -> float:
         return default
 
 
-async def _prevent_connection_replay(
-    request: aiohttp.ClientRequest, handler: ClientHandlerType
-) -> aiohttp.ClientResponse:
-    try:
-        return await handler(request)
-    except (aiohttp.ClientOSError, aiohttp.ServerDisconnectedError) as error:
-        # aiohttp retries these subclasses for GET, including our mutating GET.
-        raise aiohttp.ClientConnectionError from error
-
-
 async def request_json(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     url: str,
     headers: dict[str, str],
     params: Mapping[str, str | int] | None = None,
@@ -164,7 +182,7 @@ async def request_json(
     """Pattern xử lý exception cho tất cả API calls với retry
 
     Args:
-        session: aiohttp ClientSession
+        session: HTTP session (curl_cffi impersonating Chrome)
         url: URL to call
         headers: Request headers (contains cookies - never log this)
         params: Query params (for GET)
@@ -187,8 +205,9 @@ async def request_json(
     retryable_read = retry and method.upper() in {"GET", "HEAD"}
     attempts = max_attempts if retryable_read else 1
     if not retryable_read:
+        # Mutating calls must never be replayed or redirected into a
+        # second submission; the transport enforces both.
         kwargs["allow_redirects"] = False
-        kwargs["middlewares"] = (_prevent_connection_replay,)
     failure: HttpCallResult = {
         "success": False,
         "error": "unknown",
@@ -199,14 +218,13 @@ async def request_json(
         try:
             # Keep the existing per-attempt timeout floor and configured limit.
             remaining_attempts = attempts - attempt
-            attempt_timeout = aiohttp.ClientTimeout(
-                total=max(
+            kwargs["timeout"] = (
+                CONNECT_TIMEOUT_SECONDS,
+                max(
                     REQUEST_TIMEOUT_SECONDS / remaining_attempts,
                     MIN_ATTEMPT_TIMEOUT_SECONDS,
                 ),
-                connect=CONNECT_TIMEOUT_SECONDS,
             )
-            kwargs["timeout"] = attempt_timeout
 
             await asyncio.sleep(random.uniform(0.1, 0.3))  # nosec B311
             async with _get_semaphore():
@@ -217,7 +235,7 @@ async def request_json(
                             RATE_LIMIT_DELAY_SECONDS if resp.status == 429 else delay
                         )
                         delay = _retry_after(
-                            resp.headers.get("Retry-After"), default_delay
+                            resp.headers.get("Retry-After") or resp.headers.get("retry-after"), default_delay
                         )
                         last_error = f"HTTP {resp.status} after {attempt + 1} attempts"
                         failure = {
@@ -242,7 +260,7 @@ async def request_json(
                         data = await resp.json()
                         return {"success": True, "data": data, "status": resp.status}
 
-        except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError):
+        except (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, ConnectionError):
             last_error = SYSTEM_MESSAGES["ERR_NETWORK"]
             failure = {"success": False, "error": "network", "message": last_error}
 
@@ -268,20 +286,117 @@ async def request_json(
     return failure
 
 
-def create_session() -> aiohttp.ClientSession:
-    """Tạo ClientSession với connection pooling và timeout.
+class _CurlResponse:
+    """Adapt a curl_cffi response to the shape request_json consumes."""
 
-    Sử dụng DummyCookieJar để tránh rò rỉ cookie giữa các accounts
-    khi chạy song song, vì chúng ta đã tự quản lý cookie trong header.
+    def __init__(self, status: int, headers: Mapping[str, str], content: bytes):
+        self.status = status
+        self.headers = headers
+        self._content = content
+
+    async def json(self) -> Any:
+        return json.loads(self._content.decode("utf-8"))
+
+
+class _CurlRequestContext:
+    """One impersonated request; a fresh AsyncSession per call keeps
+    response cookies from ever crossing accounts (no shared jar)."""
+
+    def __init__(self, method: str, url: str, kwargs: dict[str, Any]):
+        self._method = method
+        self._url = url
+        self._kwargs = kwargs
+
+    async def __aenter__(self) -> _CurlResponse:
+        from curl_cffi import requests as curl_requests
+        from curl_cffi.requests import exceptions as curl_exc
+
+        headers = dict(self._kwargs.get("headers") or {})
+        # Strip preset navigation headers an XHR would not carry.
+        headers["Upgrade-Insecure-Requests"] = None  # type: ignore[dict-item]
+        headers["Sec-Fetch-User"] = None  # type: ignore[dict-item]
+        try:
+            async with curl_requests.AsyncSession(
+                impersonate=IMPERSONATE_TARGET
+            ) as session:
+                resp = await session.request(
+                    self._method,
+                    self._url,
+                    headers=headers,
+                    params=self._kwargs.get("params"),
+                    json=self._kwargs.get("json"),
+                    timeout=self._kwargs.get("timeout"),
+                    allow_redirects=self._kwargs.get("allow_redirects", True),
+                )
+        except curl_exc.Timeout as error:
+            raise asyncio.TimeoutError from error
+        except curl_exc.RequestException as error:
+            # Includes connection drops mid-response: callers treat this
+            # as network/outcome-unknown and never blindly resubmit.
+            raise ConnectionError(error.__class__.__name__) from error
+        return _CurlResponse(
+            resp.status_code, dict(resp.headers.items()), resp.content
+        )
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        return None
+
+
+class _CurlSession:
+    """Async-context session facade over per-request AsyncSessions."""
+
+    impersonate = IMPERSONATE_TARGET
+
+    def request(
+        self, method: str, url: str, **kwargs: Any
+    ) -> _CurlRequestContext:
+        return _CurlRequestContext(method, url, kwargs)
+
+    async def __aenter__(self) -> "_CurlSession":
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+
+def create_session() -> Any:
+    """Chrome-impersonating session; loud aiohttp fallback for local dev.
+
+    The aiohttp path (DummyCookieJar, cookies managed per request) has
+    a Python TLS fingerprint and HTTP/1.1. Production installs the
+    pinned curl_cffi and the workflow fails fast without it.
     """
-    return aiohttp.ClientSession(
-        connector=aiohttp.TCPConnector(
-            limit=CONNECTOR_LIMIT,
-            limit_per_host=CONNECTOR_LIMIT_PER_HOST,
-        ),
-        cookie_jar=aiohttp.DummyCookieJar(),
-        timeout=aiohttp.ClientTimeout(
-            total=REQUEST_TIMEOUT_SECONDS,
-            connect=CONNECT_TIMEOUT_SECONDS,
-        ),
-    )
+    try:
+        from curl_cffi import requests as _curl_requests  # noqa: F401
+    except ImportError:
+        print(
+            "WARNING: curl_cffi not installed; falling back to aiohttp "
+            "(Python TLS fingerprint, HTTP/1.1). Install "
+            "requirements.txt for Chrome impersonation.",
+            file=sys.stderr,
+        )
+        return aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(
+                limit=CONNECTOR_LIMIT,
+                limit_per_host=CONNECTOR_LIMIT_PER_HOST,
+            ),
+            cookie_jar=aiohttp.DummyCookieJar(),
+            timeout=aiohttp.ClientTimeout(
+                total=REQUEST_TIMEOUT_SECONDS,
+                connect=CONNECT_TIMEOUT_SECONDS,
+            ),
+        )
+    return _CurlSession()
