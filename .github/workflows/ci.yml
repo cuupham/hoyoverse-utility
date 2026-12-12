@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'scripts/**'
       - 'tests/**'
       - 'requirements.txt'
       - 'requirements-dev.txt'
@@ -15,6 +16,7 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'scripts/**'
       - 'tests/**'
       - 'requirements.txt'
       - 'requirements-dev.txt'
@@ -54,6 +56,9 @@ jobs:
         run: |
           pip install -r requirements-dev.txt
           python -c "from curl_cffi import requests; assert requests.AsyncSession"
+
+      - name: Warn about newer Windows Chrome fingerprint target
+        run: python scripts/check_fingerprint.py
 
       - name: Check formatting, lint and types
         run: |

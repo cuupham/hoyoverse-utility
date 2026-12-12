@@ -44,6 +44,10 @@ Models do not import HTTP builders or generate requests. `GameInfo` holds provid
 - Requests run through curl_cffi impersonating Chrome (TLS/HTTP2 fingerprint, version locked to the User-Agent). Each request uses a fresh AsyncSession so response cookies cannot cross accounts; each request supplies its account cookie explicitly.
 - Safe GET/HEAD reads have bounded attempts. Sign POST and mutating redeem GET use one attempt. Ambiguous sign responses use an info read, never another POST.
 
+## Chrome fingerprint upgrades
+
+The impersonation target and every version-bearing header are locked together in `src/constants.py` (`IMPERSONATE_TARGET`, `CHROME_VERSION`, `SEC_CH_UA`). Only move to a target whose curl_cffi preset is Windows desktop: some newer targets are macOS presets (chrome150/chrome154) and would mismatch the declared Windows profile. Dependabot proposes pip and GitHub Actions bumps weekly and never auto-merges; CI runs `scripts/check_fingerprint.py`, which probes newer presets' platforms locally and warns (without failing) when a newer Windows target exists. To upgrade: review the Dependabot PR, check the newest Windows target, bump the three constants together in one commit with the preset's exact `sec-ch-ua` brand list, keep the version-lock tests green, merge, and let the next scheduled check-in be the live confirmation. Do not bump the library alone while leaving the constants behind, and do not chase a newer macOS preset.
+
 ## Single sources of truth
 
 Game metadata, region values and per-game endpoint URLs live in `src/games.json`, loaded and validated by `game.py`; reverse mappings derive from them. Shared endpoints (cookie check, CDKey/UID fetch) live in `config.py`. Browser headers are generated once from a Windows desktop Chrome profile that agrees with RPC system fields and client hints. `parse_provider_envelope()` alone validates provider envelopes; endpoint wrappers validate their own inner payloads.
