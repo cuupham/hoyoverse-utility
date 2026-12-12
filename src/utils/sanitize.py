@@ -7,6 +7,7 @@ single-line printable text; codes that cannot be represented that way are reject
 """
 
 import unicodedata
+from collections.abc import Iterable
 
 
 def is_unsafe_char(char: str) -> bool:
@@ -37,7 +38,7 @@ def mask_sensitive(value: str) -> str:
     return "***" + value[-3:]
 
 
-def redact_sensitive(text: str, values) -> str:
+def redact_sensitive(text: str, values: Iterable[str]) -> str:
     """Replace full redeem codes / UIDs echoed inside free text with masks."""
     for value in values:
         if value:
