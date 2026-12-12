@@ -7,6 +7,7 @@ import asyncio
 import os
 import sys
 from datetime import datetime, timezone
+
 from src.api.checkin import check_cookie, run_checkin_for_account
 from src.api.client import HttpSession, create_session
 from src.api.redeem_exchange import run_redeem_for_account
