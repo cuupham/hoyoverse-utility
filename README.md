@@ -135,8 +135,10 @@ Only real errors go to the run log, as workflow error annotations.
 }
 ```
 
-The file never contains cookies, tokens, or full emails — only masked
-emails, account names, game UIDs, and per-code redeem outcomes.
+The file never contains cookies, tokens, full emails, full game UIDs
+or redeem codes — only masked emails, account names, strongly masked
+UIDs (`***` plus the last three characters), and redeem outcomes.
+The artifact is kept for 7 days.
 
 </details>
 
