@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    import aiohttp
+    from src.api.client import HttpSession
 
 from src.api.client import parse_provider_envelope, request_json
 from src.api.request_builder import build_page_info, build_rpc_headers
@@ -17,7 +17,7 @@ from src.utils.sanitize import has_unsafe_chars
 
 
 async def fetch_cdkeys(
-    session: aiohttp.ClientSession,
+    session: HttpSession,
     account: Account,
     game: Game,
 ) -> ProviderResult[list[str]]:
@@ -103,7 +103,7 @@ async def fetch_cdkeys(
 
 
 async def fetch_all_uids(
-    session: aiohttp.ClientSession, account: Account
+    session: HttpSession, account: Account
 ) -> ProviderResult[dict[Game, dict[str, str]]]:
     """Fetch tất cả UIDs cho account trong 1 request.
 
