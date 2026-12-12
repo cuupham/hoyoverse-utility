@@ -564,8 +564,8 @@ class TestFailureCollection:
             }
         }
         assert main_module._redeem_failures(results) == [
-            "ACC_1 · Genshin Impact · asia · USED · used",
-            "ACC_1 · Genshin Impact · asia · LOST · net",
+            "ACC_1 · Genshin Impact · asia · ***SED · used",
+            "ACC_1 · Genshin Impact · asia · ***OST · net",
         ]
 
     def test_known_redeem_rejections_do_not_fail_run(self):
@@ -606,8 +606,8 @@ class TestFailureCollection:
             }
         }
         assert main_module._redeem_failures(results) == [
-            "ACC_1 · Genshin Impact · asia · EXPIRED · [-2016] expired",
-            "ACC_1 · Genshin Impact · tw · DEAD · [-100] login",
+            "ACC_1 · Genshin Impact · asia · ***RED · [-2016] expired",
+            "ACC_1 · Genshin Impact · tw · ***EAD · [-100] login",
         ]
 
     def test_skipped_known_failures_do_not_fail_run(self):
@@ -633,7 +633,7 @@ class TestFailureCollection:
             }
         }
         assert main_module._redeem_failures(results) == [
-            "ACC_1 · Genshin Impact · asia · LOST · net"
+            "ACC_1 · Genshin Impact · asia · ***OST · net"
         ]
 
 
