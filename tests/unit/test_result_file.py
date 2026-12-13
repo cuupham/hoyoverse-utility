@@ -96,6 +96,7 @@ class TestBuildRunResult:
             "redeem_failed": 2,  # USED (failed) + LOST (unknown)
             "redeem_skipped_known": 1,
             "redeem_skipped_redeemed": 1,
+            "redeem_skipped_inactive": 0,
         }
 
     def test_redeem_statuses_and_uid(self):
@@ -192,3 +193,39 @@ class TestWriteRunResult:
 
     def test_filename_has_no_colons(self):
         assert ":" not in result_filename(STARTED)
+
+
+def test_cdkey_batches_recorded_with_deadline():
+    data = build_run_result(
+        run_id=124,
+        trigger="workflow_dispatch",
+        commit="abc1234",
+        trace_id="trace02",
+        started_at=STARTED,
+        finished_at=FINISHED,
+        accounts=[{"name": "ACC_1", "valid": True, "email_mask": None}],
+        checkin_results={},
+        redeem_results={},
+        account_uids={},
+        failures=[],
+        exit_code=0,
+        mode="redeem-only",
+        batch_offline_at={Game.STAR_RAIL: 1797177600, Game.GENSHIN: None},
+        skipped_inactive={Game.STAR_RAIL: 1},
+    )
+    assert data["cdkey_batches"] == [
+        {
+            "game": "sr",
+            "game_name": "Honkai: Star Rail",
+            "offline_at": 1797177600,
+            "offline_at_utc": "2026-12-13T16:00:00Z",
+            "skipped_inactive": 1,
+        }
+    ]
+    assert data["summary"]["redeem_skipped_inactive"] == 1
+
+
+def test_cdkey_batches_empty_without_metadata():
+    data = _data()
+    assert data["cdkey_batches"] == []
+    assert data["summary"]["redeem_skipped_inactive"] == 0
