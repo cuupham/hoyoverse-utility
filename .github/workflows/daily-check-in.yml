@@ -59,7 +59,7 @@ jobs:
       # dưới là nơi ghi duy nhất, tránh post-job save tranh cùng key.
       - name: Restore known redeem outcomes
         if: inputs.mode != 'checkin-only'
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: state/redeem-known-failures.json
           key: redeem-state-v1-${{ github.ref_name }}-${{ github.run_id }}
@@ -76,14 +76,14 @@ jobs:
 
       - name: Save known redeem outcomes
         if: always() && inputs.mode != 'checkin-only'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: state/redeem-known-failures.json
           key: redeem-state-v1-${{ github.ref_name }}-${{ github.run_id }}
 
       - name: Upload run result
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: run-result-${{ github.run_id }}
           path: results/
