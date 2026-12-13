@@ -111,7 +111,7 @@ class TestFetchRedemptionData:
         with (
             patch(
                 "src.main.fetch_cdkeys", new=AsyncMock(return_value=ProviderResult([]))
-            ),
+            ) as fetch,
             patch(
                 "src.main.fetch_all_uids",
                 new=AsyncMock(return_value=ProviderResult({game: {} for game in Game})),
@@ -122,6 +122,9 @@ class TestFetchRedemptionData:
             )
         assert result.cdkeys == {game: [] for game in Game}
         assert result.errors == []
+        # The code list is shared: a successful empty fetch is the
+        # answer, so exactly one request per game, no account fallback.
+        assert fetch.await_count == 3
 
     async def test_empty_accounts(self, mock_session):
         result = await main_module.fetch_redemption_data(mock_session, [])
@@ -190,6 +193,37 @@ class TestMainExitPaths:
         result = json.loads(files[0].read_text(encoding="utf-8"))
         assert result["run"]["exit_code"] == 1
         assert result["failures"] == ["CDKeys / Genshin Impact: timeout"]
+
+    async def test_redeem_only_mode_skips_checkin(
+        self, mock_account, valid_cookie, tmp_path
+    ):
+        session = AsyncMock()
+        session.__aenter__.return_value = session
+        data = RedemptionData({game: [] for game in Game}, {}, [])
+        with (
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
+            patch("src.main.create_session", return_value=session),
+            patch(
+                "src.main.validate_accounts",
+                new=AsyncMock(return_value=AccountValidationResult([mock_account])),
+            ) as validate,
+            patch("src.main.run_checkin", new=AsyncMock(return_value={})) as checkin,
+            patch(
+                "src.main.fetch_redemption_data", new=AsyncMock(return_value=data)
+            ) as fetch,
+        ):
+            await main_module.main(
+                main_module.parse_cli_args(["--mode", "redeem-only"])
+            )
+        validate.assert_awaited_once()
+        fetch.assert_awaited_once()
+        checkin.assert_not_awaited()
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        result = json.loads(files[0].read_text(encoding="utf-8"))
+        assert result["run"]["mode"] == "redeem-only"
+        assert result["run"]["exit_code"] == 0
+        assert result["checkin"] == []
 
     @pytest.mark.asyncio
     async def test_no_env_accounts_exits(self, tmp_path):
@@ -507,6 +541,12 @@ class TestMainExitPaths:
         args = main_module.parse_cli_args(["--accounts-from", "dotenv:.env"])
         assert args.accounts_from == "dotenv:.env"
         assert main_module.parse_cli_args([]).accounts_from is None
+
+    def test_parse_cli_args_mode_defaults_to_full(self):
+        assert main_module.parse_cli_args([]).mode == "full"
+        assert main_module.parse_cli_args(["--mode", "redeem-only"]).mode == (
+            "redeem-only"
+        )
 
 
 class TestFetchRedemptionDataEmpty:

@@ -1,7 +1,13 @@
-"""Known redeem failures: remember stable provider rejections so a run
-does not re-call the provider (and does not fail) for them every day.
+"""Known redeem outcomes: remember stable provider answers so a run
+does not re-call the provider (and does not fail) for them every run.
 
-Only two retcodes are remembered, because only they are stable:
+Successful redemptions are remembered per
+``(account, game, region, code)`` in ``success_entries`` (same state
+file, TTL 30 days, pruned after the code is absent from 3 fetched
+lists) so an extra evening redeem-only run skips codes the morning
+run already redeemed instead of re-attempting them for a ``-2017``.
+
+Only two rejection retcodes are remembered, because only they are stable:
 
 - ``-2017`` (already in use): permanent for one
   ``(account, game, region, code)`` tuple. Key includes the code, so a
@@ -59,6 +65,7 @@ _REMEMBERED: dict[int, tuple[timedelta, bool]] = {
     RETCODE_REDEEM_RANK_REQUIREMENT: (timedelta(days=7), False),
 }
 ABSENT_RUNS_TO_PRUNE = 3
+SUCCESS_TTL = timedelta(days=30)
 
 
 def default_state_path() -> Path:
@@ -119,32 +126,45 @@ def _key(account: str, game: Game, region: str, code: str | None, retcode: int) 
         parts.append(code or "")
     parts.append(str(retcode))
     return "|".join(parts)
-    parts = [account, game.value.code, region]
-    if _REMEMBERED[retcode][1]:
-        parts.append(code or "")
-    parts.append(str(retcode))
-    return "|".join(parts)
+
+
+def _success_key(account: str, game: Game, region: str, code: str) -> str:
+    return "|".join([account, game.value.code, region, code, "success"])
 
 
 class KnownFailuresStore:
-    """In-memory known-failure list backed by a JSON state file."""
+    """In-memory known-outcome lists backed by a JSON state file.
+
+    ``entries`` holds remembered rejections; ``success_entries`` holds
+    remembered successful redemptions. Both live in the same file so
+    the existing Actions cache carries them together. State files
+    written before success tracking have no ``success_entries`` key
+    and load as empty (backward compatible, same version).
+    """
 
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path is not None else default_state_path()
         self.entries: dict[str, dict[str, Any]] = {}
+        self.success_entries: dict[str, dict[str, Any]] = {}
 
-    # -- persistence (fail-open: any problem means "no known failures") --
+    # -- persistence (fail-open: any problem means "nothing known") --
     def load(self) -> None:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.entries = {}
+            self.success_entries = {}
             return
         if not isinstance(data, dict) or data.get("version") != STATE_VERSION:
             self.entries = {}
+            self.success_entries = {}
             return
         entries = data.get("entries")
         self.entries = entries if isinstance(entries, dict) else {}
+        success_entries = data.get("success_entries")
+        self.success_entries = (
+            success_entries if isinstance(success_entries, dict) else {}
+        )
 
     def save(self) -> bool:
         """Write the state file; returns False instead of raising."""
@@ -153,7 +173,11 @@ class KnownFailuresStore:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(
                 json.dumps(
-                    {"version": STATE_VERSION, "entries": self.entries},
+                    {
+                        "version": STATE_VERSION,
+                        "entries": self.entries,
+                        "success_entries": self.success_entries,
+                    },
                     indent=2,
                     ensure_ascii=False,
                 )
@@ -205,6 +229,61 @@ class KnownFailuresStore:
         entry = self.lookup_entry(account, game, region, code, now)
         return _as_int(entry.get("retcode")) if entry else None
 
+    def lookup_success(
+        self,
+        account: str,
+        game: Game,
+        region: str,
+        code: str,
+        now: datetime | None = None,
+    ) -> bool:
+        """True when this exact tuple already redeemed successfully.
+
+        An expired or malformed entry is treated as unknown (the
+        caller re-attempts; the provider then answers ``-2017`` and
+        that rejection is remembered instead). A hit bumps ``hits``
+        and ``last_seen`` in memory; the caller saves afterwards.
+        """
+        moment = now or _utcnow()
+        entry = self.success_entries.get(_success_key(account, game, region, code))
+        if not isinstance(entry, dict):
+            return False
+        expires = _parse_iso(entry.get("expires_at"))
+        if expires is None or expires <= moment:
+            return False
+        entry["hits"] = _as_count(entry.get("hits")) + 1
+        entry["last_seen"] = _iso(moment)
+        return True
+
+    def record_success(
+        self,
+        account: str,
+        game: Game,
+        region: str,
+        code: str,
+        now: datetime | None = None,
+    ) -> bool:
+        """Remember one fresh successful redemption."""
+        moment = now or _utcnow()
+        key = _success_key(account, game, region, code)
+        entry = self.success_entries.get(key)
+        if not isinstance(entry, dict):
+            entry = {
+                "account": account,
+                "game": game.value.code,
+                "region": region,
+                "code": code,
+                "first_seen": _iso(moment),
+                "hits": 0,
+                "absent_runs": 0,
+            }
+            self.success_entries[key] = entry
+        entry["last_seen"] = _iso(moment)
+        entry["expires_at"] = _iso(moment + SUCCESS_TTL)
+        entry["hits"] = _as_count(entry.get("hits")) + 1
+        entry["absent_runs"] = 0
+        return True
+
     def record(
         self,
         account: str,
@@ -249,31 +328,35 @@ class KnownFailuresStore:
     def record_from_results(
         self, redeem_results: RedemptionResults, now: datetime | None = None
     ) -> int:
-        """Remember every fresh -2017/-2011 rejection in a run's results.
+        """Remember every fresh outcome worth skipping next run.
 
-        Skipped results are not re-recorded (their hit was already counted
-        by :meth:`lookup`); successes and other failures are ignored.
+        Fresh successes go to ``success_entries``; fresh -2017/-2011
+        rejections go to ``entries``. Skipped results are not
+        re-recorded (their hit was already counted by the lookup);
+        other failures are ignored.
         """
         recorded = 0
         for account, games in redeem_results.items():
             for game, regions in games.items():
                 for region, codes in regions.items():
                     for code, result in codes.items():
-                        if result.get("skipped_known_failure"):
+                        if result.get("skipped_known_failure") or result.get(
+                            "skipped_already_redeemed"
+                        ):
+                            continue
+                        if result.get("success"):
+                            if self.record_success(account, game, region, code, now):
+                                recorded += 1
                             continue
                         retcode = result.get("retcode")
-                        if (
-                            not result.get("success")
-                            and retcode is not None
-                            and self.record(
-                                account,
-                                game,
-                                region,
-                                code,
-                                retcode,
-                                now,
-                                result.get("message"),
-                            )
+                        if retcode is not None and self.record(
+                            account,
+                            game,
+                            region,
+                            code,
+                            retcode,
+                            now,
+                            result.get("message"),
                         ):
                             recorded += 1
         return recorded
@@ -283,8 +366,9 @@ class KnownFailuresStore:
         fetched_codes: dict[Game, set[str]] | None = None,
         now: datetime | None = None,
     ) -> int:
-        """Drop expired entries and -2017 entries whose code has been
-        absent from the fetched list for ``ABSENT_RUNS_TO_PRUNE`` runs.
+        """Drop expired entries and code-keyed entries (-2017 and
+        successes) whose code has been absent from the fetched list
+        for ``ABSENT_RUNS_TO_PRUNE`` runs.
 
         Absence is only counted for games whose fetch actually returned
         code data: a game missing from ``fetched_codes`` (its fetch
@@ -295,28 +379,34 @@ class KnownFailuresStore:
         moment = now or _utcnow()
         fetched = fetched_codes or {}
         removed = 0
-        for key in list(self.entries):
-            entry = self.entries[key]
-            if not isinstance(entry, dict):
-                del self.entries[key]
-                removed += 1
-                continue
-            expires = _parse_iso(entry.get("expires_at"))
-            if expires is None or expires <= moment:
-                del self.entries[key]
-                removed += 1
-                continue
-            if _as_int(entry.get("retcode")) == RETCODE_REDEEM_ALREADY_USED:
-                game_code = str(entry.get("game") or "")
-                game = next((g for g in Game if g.value.code == game_code), None)
-                codes = fetched.get(game) if game is not None else None
-                if not codes:
+        for store, code_keyed in (
+            (self.entries, False),
+            (self.success_entries, True),
+        ):
+            for key in list(store):
+                entry = store[key]
+                if not isinstance(entry, dict):
+                    del store[key]
+                    removed += 1
                     continue
-                if entry.get("code") not in codes:
-                    entry["absent_runs"] = _as_count(entry.get("absent_runs")) + 1
-                    if entry["absent_runs"] >= ABSENT_RUNS_TO_PRUNE:
-                        del self.entries[key]
-                        removed += 1
-                else:
-                    entry["absent_runs"] = 0
+                expires = _parse_iso(entry.get("expires_at"))
+                if expires is None or expires <= moment:
+                    del store[key]
+                    removed += 1
+                    continue
+                if code_keyed or (
+                    _as_int(entry.get("retcode")) == RETCODE_REDEEM_ALREADY_USED
+                ):
+                    game_code = str(entry.get("game") or "")
+                    game = next((g for g in Game if g.value.code == game_code), None)
+                    codes = fetched.get(game) if game is not None else None
+                    if not codes:
+                        continue
+                    if entry.get("code") not in codes:
+                        entry["absent_runs"] = _as_count(entry.get("absent_runs")) + 1
+                        if entry["absent_runs"] >= ABSENT_RUNS_TO_PRUNE:
+                            del store[key]
+                            removed += 1
+                    else:
+                        entry["absent_runs"] = 0
         return removed

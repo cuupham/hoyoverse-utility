@@ -107,17 +107,24 @@ async def _fetch_cdkeys_with_fallback(
     session: HttpSession,
     accounts: list[Account],
 ) -> dict[Game, ProviderResult[list[str]]]:
-    """Retry empty/failed games with another account, preserving other games."""
+    """Fetch the shared code list once per game.
+
+    The list is public and shared across accounts, so a successful
+    fetch — empty or not — is the answer for that game and stops
+    there (normally exactly one request per game). Another account
+    is only tried when the fetch itself failed (dead cookie,
+    transport/provider error), preserving other games either way.
+    """
 
     async def fetch_game(game: Game) -> ProviderResult[list[str]]:
-        empty_success = False
+        result: ProviderResult[list[str]] = ProviderResult(
+            [], error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"]
+        )
         for account in accounts:
             result = await fetch_cdkeys(session, account, game)
             if result.success:
-                if result.data:
-                    return result
-                empty_success = True
-        return ProviderResult([], retcode=0) if empty_success else result
+                return result
+        return result
 
     results = await asyncio.gather(*(fetch_game(game) for game in Game))
     return dict(zip(Game, results))
@@ -225,7 +232,11 @@ def _redeem_failures(redeem_results: RedemptionResults) -> list[str]:
         for game, regions in games.items():
             for region, codes in regions.items():
                 for code, result in codes.items():
-                    if result["success"] or result.get("skipped_known_failure"):
+                    if (
+                        result["success"]
+                        or result.get("skipped_known_failure")
+                        or result.get("skipped_already_redeemed")
+                    ):
                         continue
                     if result.get("retcode") in KNOWN_NON_FATAL_REDEEM_RETCODES:
                         continue
@@ -250,6 +261,13 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Account source: env (default), dotenv or dotenv:/path/to/.env; "
         "overrides ACCOUNTS_SOURCE",
     )
+    parser.add_argument(
+        "--mode",
+        choices=["full", "redeem-only"],
+        default="full",
+        help="full (default): check-in + redeem; redeem-only: validate "
+        "cookies, fetch codes/UIDs and redeem new codes without check-in",
+    )
     return parser.parse_args(argv)
 
 
@@ -270,6 +288,7 @@ def _write_early_run_result(
     *,
     validation_masks: dict[str, str | None] | None = None,
     valid_names: set[str] | None = None,
+    mode: str = "full",
 ) -> None:
     """Best-effort result file (and job summary) for a run that exits
     before the main flow finishes.
@@ -304,13 +323,15 @@ def _write_early_run_result(
             account_uids={},
             failures=list(failures),
             exit_code=1,
+            mode=mode,
         )
     )
-    write_job_summary({}, failures, ctx.elapsed_seconds)
+    write_job_summary({}, failures, ctx.elapsed_seconds, mode=mode)
 
 
 async def main(cli_args: argparse.Namespace | None = None) -> None:
-    """Main flow"""
+    """Main flow. ``--mode redeem-only`` skips check-in entirely."""
+    mode = getattr(cli_args, "mode", "full") if cli_args is not None else "full"
     started_at = datetime.now(timezone.utc)
     ctx.reset_timer()
 
@@ -324,12 +345,12 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         # not a bare traceback — and still a result file for the run.
         message = f"Nguồn account không hợp lệ: {error}"
         log_error("SYSTEM", message)
-        _write_early_run_result(started_at, [], [message])
+        _write_early_run_result(started_at, [], [message], mode=mode)
         sys.exit(1)
     if not env_accounts:
         log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"])
         _write_early_run_result(
-            started_at, [], [SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"]]
+            started_at, [], [SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"]], mode=mode
         )
         sys.exit(1)
 
@@ -345,7 +366,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
 
     if not accounts:
         log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_NONE_VALID"])
-        _write_early_run_result(started_at, [], failures)
+        _write_early_run_result(started_at, [], failures, mode=mode)
         sys.exit(1)
 
     known_failures = KnownFailuresStore()
@@ -372,16 +393,20 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
                 failures,
                 validation_masks=validation.email_masks,
                 valid_names=set(),
+                mode=mode,
             )
             sys.exit(1)
 
-        # Check-in + Fetch data song song
-        checkin_results, redemption_data = await asyncio.gather(
-            run_checkin(session, valid_accounts),
-            fetch_redemption_data(session, valid_accounts),
-        )
-
-        failures += _checkin_failures(checkin_results)
+        if mode == "redeem-only":
+            # Evening run: no check-in, only fetch + redeem new codes.
+            redemption_data = await fetch_redemption_data(session, valid_accounts)
+        else:
+            # Check-in + Fetch data song song
+            checkin_results, redemption_data = await asyncio.gather(
+                run_checkin(session, valid_accounts),
+                fetch_redemption_data(session, valid_accounts),
+            )
+            failures += _checkin_failures(checkin_results)
 
         # Bước 4: Redeem (dựa trên dữ liệu đã fetch)
         cdkeys, account_uids = redemption_data.cdkeys, redemption_data.account_uids
@@ -431,11 +456,14 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         account_uids=account_uids,
         failures=failures,
         exit_code=exit_code,
+        mode=mode,
     )
     # Ghi file kết quả không được đổi exit code (write_run_result nuốt lỗi I/O).
     write_run_result(result_data)
 
-    write_job_summary(checkin_results, failures, ctx.elapsed_seconds, redeem_results)
+    write_job_summary(
+        checkin_results, failures, ctx.elapsed_seconds, redeem_results, mode=mode
+    )
     if exit_code:
         sys.exit(1)
 

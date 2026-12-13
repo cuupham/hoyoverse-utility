@@ -33,6 +33,8 @@ def _cell(text: str) -> str:
 
 
 def _redeem_status_label(result: RedeemResult, code: str) -> str:
+    if result.get("skipped_already_redeemed"):
+        return "⏭️ " + SYSTEM_MESSAGES["REDEEM_SKIPPED_REDEEMED"]
     if result.get("skipped_known_failure"):
         label = "⏭️ " + SYSTEM_MESSAGES["REDEEM_SKIPPED_KNOWN"]
         message = result.get("message", "")
@@ -59,7 +61,9 @@ def _redeem_section(redeem_results: RedemptionResults) -> list[str]:
         for game, regions in games.items():
             for region, codes in regions.items():
                 for code, result in codes.items():
-                    if result.get("skipped_known_failure"):
+                    if result.get("skipped_known_failure") or result.get(
+                        "skipped_already_redeemed"
+                    ):
                         skipped += 1
                     rows.append(
                         f"| {_cell(account)} | {_cell(game.value.name)} | "
@@ -78,8 +82,8 @@ def _redeem_section(redeem_results: RedemptionResults) -> list[str]:
     ]
     if skipped:
         lines.append(
-            f"\n{skipped} lượt bỏ qua (lỗi đã biết, không gọi API) — "
-            "xem file kết quả JSON để biết chi tiết."
+            f"\n{skipped} lượt bỏ qua (đã redeem thành công hoặc lỗi đã biết, "
+            "không gọi API) — xem file kết quả JSON để biết chi tiết."
         )
     return lines
 
@@ -89,8 +93,17 @@ def build_summary(
     failures: list[str],
     seconds: float,
     redeem_results: RedemptionResults | None = None,
+    mode: str = "full",
 ) -> str:
-    lines = [f"### {format_result_line(checkin_results, failures, seconds)}", ""]
+    if mode == "redeem-only":
+        verdict = "THẤT BẠI" if failures else "THÀNH CÔNG"
+        header = (
+            f"KẾT QUẢ  {verdict} · redeem-only (không điểm danh) · "
+            f"{len(failures)} lỗi · {seconds:.1f}s"
+        )
+        lines = [f"### {header}", ""]
+    else:
+        lines = [f"### {format_result_line(checkin_results, failures, seconds)}", ""]
     if checkin_results:
         lines += [
             "| Account | " + " | ".join(game.value.name for game in Game) + " |",
@@ -127,6 +140,7 @@ def write_job_summary(
     failures: list[str],
     seconds: float,
     redeem_results: RedemptionResults | None = None,
+    mode: str = "full",
 ) -> None:
     path = os.environ.get(SUMMARY_PATH_ENV)
     if not path:
@@ -135,7 +149,7 @@ def write_job_summary(
     try:
         with open(path, "a", encoding="utf-8") as summary:
             summary.write(
-                build_summary(checkin_results, failures, seconds, redeem_results)
+                build_summary(checkin_results, failures, seconds, redeem_results, mode)
             )
     except OSError:
         pass

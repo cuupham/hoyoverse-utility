@@ -40,7 +40,7 @@ The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed
    3. Copy the full `Cookie:` header value
 3. **Set up the live environment.** In your fork, open *Settings* → *Environments* and create `live`. Under *Deployment branches and tags*, allow only the default branch (normally `main`). Add the cookie as an environment secret named `ACC_1`. Repeat with `ACC_2` through `ACC_4` for more accounts. If you previously added repository-level account secrets, remove those copies after verifying the environment secrets work.
 4. **Enable workflows:** GitHub disables workflows on a fresh fork. Open the *Actions* tab and click *I understand my workflows, go ahead and enable them*.
-5. **Run:** *Actions* → *Daily Check-in* → *Run workflow* on the default branch. The workflow has no built-in schedule: an external scheduler triggers it via `workflow_dispatch` at **04:45 (UTC+7)** each day (GitHub's own `schedule` trigger drifted by hours, so it was removed). To run it yourself, use *Run workflow* or call the `workflow_dispatch` API from your own cron.
+5. **Run:** *Actions* → *Daily Check-in* → *Run workflow* on the default branch. The workflow has no built-in schedule: an external scheduler triggers it via `workflow_dispatch` at **04:45 (UTC+7)** each day with `mode=full` (check-in + redeem), and `mode=redeem-only` runs (only checks for and redeems new codes, no check-in) can be dispatched around a new-version livestream (GitHub's own `schedule` trigger drifted by hours, so it was removed). To run it yourself, use *Run workflow* or call the `workflow_dispatch` API from your own cron.
 6. **Check the report tables** in the run's job summary (and the `results/*.json` artifact) — done in seconds.
 
 > ⏰ A failed run emails you through GitHub's normal notifications, so leave *Settings → Notifications → Actions* on.
@@ -56,7 +56,7 @@ The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed
 | Another CI | That CI's native env vars / secrets, same `ACC_*` names, `ACCOUNTS_SOURCE=env` | `results/<timestamp>.json`; set `RESULTS_DIR` to change the folder |
 | An app / website showing results | — (it never touches cookies) | It reads only the `results/*.json` file; no secret is ever written there |
 
-Known redeem failures (`-2017` already used, `-2011` rank requirement) are remembered in `state/redeem-known-failures.json` — gitignored locally, stored in the GitHub Actions cache on CI — so a repeat attempt is skipped instead of re-called and re-failed. See [error_codes.md](requirements/error_codes.md) for which retcodes are remembered and for how long.
+Known redeem outcomes — successful redemptions plus stable failures (`-2017` already used, `-2011` rank requirement) — are remembered per account/game/region/code in `state/redeem-known-failures.json` — gitignored locally, stored in the GitHub Actions cache on CI — so a repeat attempt is skipped instead of re-called. The code list itself is fetched once per game (3 requests per run); another account is only tried when that fetch fails. See [error_codes.md](requirements/error_codes.md) for what is remembered and for how long.
 
 | Game | Check-in | Redeem |
 |------|----------|--------|
@@ -131,7 +131,8 @@ Only real errors go to the run log, as workflow error annotations.
   "redeem": [],
   "failures": [],
   "summary": {"checkin_ok": 7, "checkin_no_character": 5,
-              "redeem_ok": 0, "redeem_failed": 0, "redeem_skipped_known": 0}
+              "redeem_ok": 0, "redeem_failed": 0, "redeem_skipped_known": 0,
+              "redeem_skipped_redeemed": 0}
 }
 ```
 

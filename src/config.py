@@ -94,6 +94,7 @@ SYSTEM_MESSAGES = {
     "REQUEST_FAILED": "Request failed",
     "REDEEM_SUCCESS": "Thành công",
     "REDEEM_SKIPPED_KNOWN": "Đã bỏ qua (lỗi đã biết)",
+    "REDEEM_SKIPPED_REDEEMED": "Đã bỏ qua (đã redeem thành công)",
     "REDEEM_OUTCOME_UNKNOWN": "Chưa xác định",
     "REDEEM_UNKNOWN_REGION": "Unknown region: {region_code}",
     "CHECKIN_SUCCESS": "Điểm danh thành công",

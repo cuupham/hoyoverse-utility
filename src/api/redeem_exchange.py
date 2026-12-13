@@ -147,18 +147,29 @@ async def redeem_codes_for_region(
 ) -> dict[str, RedeemResult]:
     """Attempt every code in a region, sequentially and with the configured delay.
 
-    The wait before a code is the configured delay or the remaining
-    provider-advised cooldown, whichever is longer; the first code of a
-    region still honours a cooldown left over from an earlier region.
-    A code in the known-failure list is skipped without calling the
-    provider (and without the delay): its result carries
-    ``skipped_known_failure`` so callers can tell it apart from a
-    success and from a fresh failure.
+    The wait before an attempted code is the configured delay or the
+    remaining provider-advised cooldown, whichever is longer; the
+    first attempted code of a region still honours a cooldown left
+    over from an earlier region. A code already redeemed successfully
+    (``skipped_already_redeemed``) or in the known-failure list
+    (``skipped_known_failure``) is skipped without calling the
+    provider and without the delay, so callers can tell skips apart
+    from a fresh success and from a fresh failure.
     """
     shared = cooldown or RedeemCooldown()
     results: dict[str, RedeemResult] = {}
+    attempted = 0
 
-    for i, code in enumerate(codes):
+    for code in codes:
+        if known_failures is not None and known_failures.lookup_success(
+            account.name, game, region_code, code
+        ):
+            results[code] = RedeemResult(
+                success=False,
+                message=SYSTEM_MESSAGES["REDEEM_SKIPPED_REDEEMED"],
+                skipped_already_redeemed=True,
+            )
+            continue
         known_entry = (
             known_failures.lookup_entry(account.name, game, region_code, code)
             if known_failures is not None
@@ -186,10 +197,11 @@ async def redeem_codes_for_region(
                 skipped_known_failure=True,
             )
             continue
-        if i == 0:
+        if attempted == 0:
             await shared.wait()
         else:
             await asyncio.sleep(max(REDEEM_DELAY_SECONDS, shared.remaining()))
+        attempted += 1
         result = await exchange_cdkey(session, account, game, region_code, uid, code)
         results[code] = result
         shared.note(result.get("retry_after"))
