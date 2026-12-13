@@ -58,6 +58,16 @@ class TestBuildSummary:
     def test_no_table_without_results(self):
         assert "| Account" not in build_summary({}, [], 1.0)
 
+    def test_checkin_only_header_marks_mode_and_has_no_redeem_section(self):
+        summary = build_summary(RESULTS, [], 1.0, mode="checkin-only")
+        assert "checkin-only (không fetch/redeem)" in summary.splitlines()[0]
+        assert "| Account" in summary
+        assert "### Redeem" not in summary
+
+    def test_redeem_only_header_marks_mode(self):
+        summary = build_summary({}, [], 1.0, mode="redeem-only")
+        assert "redeem-only (không điểm danh)" in summary.splitlines()[0]
+
     def test_redeem_section_is_full_and_counts_skips(self):
         redeem = {
             "ACC_1": {

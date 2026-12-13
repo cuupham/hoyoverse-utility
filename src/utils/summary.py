@@ -102,6 +102,12 @@ def build_summary(
             f"{len(failures)} lỗi · {seconds:.1f}s"
         )
         lines = [f"### {header}", ""]
+    elif mode == "checkin-only":
+        header = (
+            f"{format_result_line(checkin_results, failures, seconds)}"
+            " · checkin-only (không fetch/redeem)"
+        )
+        lines = [f"### {header}", ""]
     else:
         lines = [f"### {format_result_line(checkin_results, failures, seconds)}", ""]
     if checkin_results:

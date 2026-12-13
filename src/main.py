@@ -263,10 +263,12 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--mode",
-        choices=["full", "redeem-only"],
+        choices=["full", "redeem-only", "checkin-only"],
         default="full",
         help="full (default): check-in + redeem; redeem-only: validate "
-        "cookies, fetch codes/UIDs and redeem new codes without check-in",
+        "cookies, fetch codes/UIDs and redeem new codes without check-in; "
+        "checkin-only: validate cookies and check in only, without "
+        "fetching codes/UIDs or redeeming",
     )
     return parser.parse_args(argv)
 
@@ -330,7 +332,13 @@ def _write_early_run_result(
 
 
 async def main(cli_args: argparse.Namespace | None = None) -> None:
-    """Main flow. ``--mode redeem-only`` skips check-in entirely."""
+    """Main flow.
+
+    ``--mode redeem-only`` skips check-in entirely; ``--mode
+    checkin-only`` only validates cookies and checks in — it never
+    fetches codes/UIDs, never redeems and never touches the remembered
+    redeem-outcome state.
+    """
     mode = getattr(cli_args, "mode", "full") if cli_args is not None else "full"
     started_at = datetime.now(timezone.utc)
     ctx.reset_timer()
@@ -369,8 +377,12 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         _write_early_run_result(started_at, [], failures, mode=mode)
         sys.exit(1)
 
-    known_failures = KnownFailuresStore()
-    known_failures.load()
+    # checkin-only never redeems, so it must not load/save (or prune)
+    # the remembered redeem-outcome state either.
+    known_failures: KnownFailuresStore | None = None
+    if mode != "checkin-only":
+        known_failures = KnownFailuresStore()
+        known_failures.load()
     checkin_results: CheckinResults = {}
     redeem_results: RedemptionResults = {}
     cdkeys: dict[Game, list[str]] = {game: [] for game in Game}
@@ -397,41 +409,49 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
             )
             sys.exit(1)
 
-        if mode == "redeem-only":
-            # Evening run: no check-in, only fetch + redeem new codes.
-            redemption_data = await fetch_redemption_data(session, valid_accounts)
-        else:
-            # Check-in + Fetch data song song
-            checkin_results, redemption_data = await asyncio.gather(
-                run_checkin(session, valid_accounts),
-                fetch_redemption_data(session, valid_accounts),
-            )
+        if mode == "checkin-only":
+            # Validate + check-in only: no code/UID fetch, no redeem.
+            checkin_results = await run_checkin(session, valid_accounts)
             failures += _checkin_failures(checkin_results)
+        else:
+            if mode == "redeem-only":
+                # Evening run: no check-in, only fetch + redeem new codes.
+                redemption_data = await fetch_redemption_data(session, valid_accounts)
+            else:
+                # Check-in + Fetch data song song
+                checkin_results, redemption_data = await asyncio.gather(
+                    run_checkin(session, valid_accounts),
+                    fetch_redemption_data(session, valid_accounts),
+                )
+                failures += _checkin_failures(checkin_results)
 
-        # Bước 4: Redeem (dựa trên dữ liệu đã fetch)
-        cdkeys, account_uids = redemption_data.cdkeys, redemption_data.account_uids
-        failures += redemption_data.errors
+            # Bước 4: Redeem (dựa trên dữ liệu đã fetch)
+            cdkeys = redemption_data.cdkeys
+            account_uids = redemption_data.account_uids
+            failures += redemption_data.errors
 
-        if any(cdkeys.values()):
-            redeem_results = await run_redeem_for_all(
-                session,
-                valid_accounts,
-                cdkeys,
-                account_uids,
-                known_failures=known_failures,
-            )
-            if redeem_results:
-                failures += _redeem_failures(redeem_results)
+            if any(cdkeys.values()):
+                redeem_results = await run_redeem_for_all(
+                    session,
+                    valid_accounts,
+                    cdkeys,
+                    account_uids,
+                    known_failures=known_failures,
+                )
+                if redeem_results:
+                    failures += _redeem_failures(redeem_results)
 
     # Session đã đóng: ghi lại lỗi đã-biết rồi mới kết luận exit code.
     # Lưu state không bao giờ được đổi exit code (save() nuốt lỗi I/O).
-    known_failures.record_from_results(redeem_results)
-    if any(cdkeys.values()):
-        # Only prune when the fetch actually returned code data. An
-        # all-failed (or empty) fetch must not count its codes as
-        # "absent" — prune() itself also ignores games with no data.
-        known_failures.prune({game: set(codes) for game, codes in cdkeys.items()})
-    known_failures.save()
+    # checkin-only has no store: redeem state stays untouched.
+    if known_failures is not None:
+        known_failures.record_from_results(redeem_results)
+        if any(cdkeys.values()):
+            # Only prune when the fetch actually returned code data. An
+            # all-failed (or empty) fetch must not count its codes as
+            # "absent" — prune() itself also ignores games with no data.
+            known_failures.prune({game: set(codes) for game, codes in cdkeys.items()})
+        known_failures.save()
 
     exit_code = 1 if failures else 0
     finished_at = datetime.now(timezone.utc)
