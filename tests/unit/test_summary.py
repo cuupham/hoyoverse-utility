@@ -159,3 +159,22 @@ class TestWriteJobSummary:
         monkeypatch.setenv(SUMMARY_PATH_ENV, str(tmp_path / "missing" / "summary.md"))
 
         write_job_summary(RESULTS, [], 1.0)
+
+
+class TestBatchDeadlineLines:
+    def test_batch_deadline_and_skips_shown_in_vn_time(self):
+        # 1797177600 = 2026-12-13 23:00 Asia/Ho_Chi_Minh (SR 4.8 batch).
+        summary = build_summary(
+            RESULTS,
+            [],
+            1.0,
+            mode="redeem-only",
+            batch_offline_at={Game.STAR_RAIL: 1797177600},
+            skipped_inactive={Game.STAR_RAIL: 2},
+        )
+        assert "Batch code Honkai: Star Rail: hết hạn 23:00 13/12/2026" in summary
+        assert "bỏ qua 2 code OFF/hết hạn" in summary
+
+    def test_no_batch_no_lines(self):
+        summary = build_summary(RESULTS, [], 1.0)
+        assert "Batch code" not in summary

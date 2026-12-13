@@ -34,6 +34,12 @@ class ProviderResult(Generic[T]):
     error: str | None = None
     retcode: int | None = None
     error_kind: ErrorKind | None = None
+    # guide/material batch metadata (fetch_cdkeys only): earliest
+    # offline_at epoch among the returned codes, and how many listed
+    # codes were skipped as OFF/expired.  None/0 when the payload does
+    # not carry the fields (older shape) or for other providers.
+    offline_at: int | None = None
+    skipped_inactive: int = 0
 
     @property
     def success(self) -> bool:
@@ -47,6 +53,10 @@ class RedemptionData:
     cdkeys: dict[Game, list[str]]
     account_uids: dict[str, dict[Game, dict[str, str]]]
     errors: list[str] = field(default_factory=list)
+    # Per-game batch expiry (offline_at epoch) and OFF/expired skip
+    # counts from guide/material; empty when unknown.
+    batch_offline_at: dict[Game, int | None] = field(default_factory=dict)
+    skipped_inactive: dict[Game, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

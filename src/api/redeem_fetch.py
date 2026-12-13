@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -24,6 +25,12 @@ async def fetch_cdkeys(
     """Fetch danh sách CDKeys cho 1 game.
 
     Returns a typed outcome; successful empty material is not an API failure.
+    Only codes still switched on (``code_status`` ON, or the field absent
+    in an older payload shape) and not past their ``offline_at`` expiry
+    are returned; OFF/expired codes are counted in ``skipped_inactive``
+    instead of being redeemed or treated as an error.  The earliest
+    ``offline_at`` among returned codes rides along on the result so the
+    run summary can state the batch deadline.
     """
     game_info = game.value
     headers = build_rpc_headers(
@@ -49,57 +56,80 @@ async def fetch_cdkeys(
             retcode=0,
             error_kind="invalid_response",
         )
+
+    def invalid() -> ProviderResult[list[str]]:
+        return ProviderResult(
+            [],
+            error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
+            retcode=0,
+            error_kind="invalid_response",
+        )
+
+    def epoch(value: object) -> int | None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return int(value) if value > 0 else None
+
+    # Expiry is judged against the payload's own server clock when it
+    # carries one, so a skewed local clock cannot drop a live batch.
+    server_time = epoch(parsed.data.get("server_time")) or int(time.time())
     codes: list[str] = []
+    skipped: set[str] = set()
+    offlines: list[int] = []
     for module in modules:
         if not isinstance(module, dict):
-            return ProviderResult(
-                [],
-                error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-                retcode=0,
-                error_kind="invalid_response",
-            )
+            return invalid()
         group = module.get("exchange_group")
         if group is None:
             continue
         if not isinstance(group, dict):
-            return ProviderResult(
-                [],
-                error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-                retcode=0,
-                error_kind="invalid_response",
-            )
+            return invalid()
         bonuses = group.get("bonuses")
         if bonuses is None:
             continue
         if not isinstance(bonuses, list):
-            return ProviderResult(
-                [],
-                error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-                retcode=0,
-                error_kind="invalid_response",
-            )
+            return invalid()
+        group_offline = epoch(group.get("offline_at"))
         for bonus in bonuses:
             if not isinstance(bonus, dict) or not isinstance(
                 bonus.get("exchange_code", ""), str
             ):
-                return ProviderResult(
-                    [],
-                    error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-                    retcode=0,
-                    error_kind="invalid_response",
-                )
+                return invalid()
             code = bonus.get("exchange_code", "").strip()
             # A code is a single printable token; anything else would reach the logs.
             if has_unsafe_chars(code) or any(char.isspace() for char in code):
-                return ProviderResult(
-                    [],
-                    error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-                    retcode=0,
-                    error_kind="invalid_response",
-                )
-            if code and code not in codes:
+                return invalid()
+            if not code:
+                continue
+            status = bonus.get("code_status")
+            if status is not None and not isinstance(status, str):
+                return invalid()
+            raw_offline = bonus.get("offline_at")
+            if (
+                raw_offline is not None
+                and epoch(raw_offline) is None
+                and raw_offline != 0
+            ):
+                return invalid()
+            offline = epoch(raw_offline) or group_offline
+            inactive = (status is not None and status.upper() != "ON") or (
+                offline is not None and offline <= server_time
+            )
+            if inactive:
+                if code not in codes:
+                    skipped.add(code)
+                continue
+            skipped.discard(code)
+            if code not in codes:
                 codes.append(code)
-    return ProviderResult(codes, retcode=0)
+                if offline is not None:
+                    offlines.append(offline)
+    return ProviderResult(
+        codes,
+        retcode=0,
+        offline_at=min(offlines) if offlines else None,
+        skipped_inactive=len(skipped),
+    )
 
 
 async def fetch_all_uids(
