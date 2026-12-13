@@ -116,6 +116,9 @@ class RedeemResult(_ActionRequired, total=False):
     # True when the attempt was skipped from the known-failure list
     # (src/utils/known_failures.py) without calling the provider.
     skipped_known_failure: bool
+    # True when skipped because this account/game/region/code already
+    # redeemed successfully in an earlier run (same state store).
+    skipped_already_redeemed: bool
 
 
 CheckinResults = dict[str, dict[Game, CheckinResult]]

@@ -46,8 +46,10 @@ Dự án đã được phân tách thành các tài liệu nhỏ để dễ tra 
   - Star Rail: 3 codes  
   - ZZZ: 1 code
 - **Rate limit:** Delay **5 giây** giữa mỗi lần nhập code (cùng account, cùng server)
-- **Fetch result:** Kết quả rỗng thành công phải khác lỗi provider/transport/schema;
-  fallback CDKey chạy tuần tự theo account cho từng game.
+- **Fetch result:** Kết quả rỗng thành công phải khác lỗi provider/transport/schema.
+  Danh sách code dùng chung cho mọi account: fetch thành công (rỗng hay có code)
+  là dừng cho game đó (thường đúng 1 request/game); chỉ fallback tuần tự sang
+  account khác khi fetch lỗi.
 - **Run status:** Lỗi fetch không được khôi phục hoặc có code nhưng không có UID
   sẽ được báo rõ và kết thúc với exit code 1. Account validation failures,
   check-in failures/challenges and redemption transport/schema errors also fail the run
@@ -90,7 +92,7 @@ mi18nLang=en-us; _HYVUUID=xxx; _MHYUUID=xxx; cookie_token_v2=xxx; account_mid_v2
 
 ## 3. GitHub Actions
 
-[The workflow manifest](../.github/workflows/daily-check-in.yml) owns pinned actions, secret allowlist, concurrency, Python version and execution command. It has no `schedule` trigger; an external scheduler calls `workflow_dispatch` at 04:45 UTC+7. [The CI workflow](../.github/workflows/ci.yml) owns the Python 3.11/3.13 verification matrix. No copied YAML implementation is maintained here.
+[The workflow manifest](../.github/workflows/daily-check-in.yml) owns pinned actions, secret allowlist, concurrency, Python version and execution command. It has no `schedule` trigger; an external scheduler calls `workflow_dispatch` at 04:45 UTC+7 (`mode=full`) and may dispatch `mode=redeem-only` (no check-in) around a new-version livestream. [The CI workflow](../.github/workflows/ci.yml) owns the Python 3.11/3.13 verification matrix. No copied YAML implementation is maintained here.
 
 ## 4. Lưu ý quan trọng
 

@@ -28,7 +28,7 @@ Models do not import HTTP builders or generate requests. `GameInfo` holds provid
 
 1. Read nonempty ACC_* values and parse accounts. Invalid configuration remains a run failure; healthy accounts can continue.
 2. Validate cookies concurrently. Credential invalidity and validation outages have separate statuses. If no account is usable, exit with code 1 after session cleanup.
-3. Run check-in and redemption-data fetching concurrently.
+3. Run check-in and redemption-data fetching concurrently (`--mode full`, the default). With `--mode redeem-only` (evening run), skip check-in and only fetch redemption data.
 4. Display check-in, fetched codes/regions and unrecovered fetch errors.
 5. Redeem available codes for accounts with UIDs in matching games. Display results after execution.
 6. Close the shared session, then return exit 0 or exit 1 according to the [error policy](error_codes.md).
@@ -36,7 +36,7 @@ Models do not import HTTP builders or generate requests. `GameInfo` holds provid
 ## Concurrency and request lifecycle
 
 - Check-in runs concurrently across accounts/games.
-- Code discovery uses one sequential account fallback per game. A nonempty success stops fallback for that game. A successful empty response remains distinct from failure.
+- Code discovery fetches the shared list once per game: any successful response (empty or not) stops there, and sequential account fallback happens only on fetch failure. A successful empty response remains distinct from failure.
 - Role discovery uses one account-wide request per account, mapping provider game/region identifiers through derived lookups.
 - Accounts and games can redeem concurrently. Regions within one account/game and codes within a region run sequentially, retaining the configured delay between codes.
 - Rejection of one code never suppresses another code or region. No undocumented global-expiry cache exists.

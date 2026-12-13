@@ -114,9 +114,10 @@ class TestRecordFromResultsAndPrune:
                 }
             }
         }
-        assert store.record_from_results(results, NOW) == 2
+        assert store.record_from_results(results, NOW) == 3
         assert store.lookup("ACC_2", Game.GENSHIN, "asia", "USED", NOW) == -2017
         assert store.lookup("ACC_2", Game.GENSHIN, "tw", "LOW", NOW) == -2011
+        assert store.lookup_success("ACC_2", Game.GENSHIN, "asia", "OK", NOW) is True
 
     def test_prune_expires_and_drops_absent_codes(self, tmp_path):
         store = _store(tmp_path)
@@ -134,6 +135,53 @@ class TestRecordFromResultsAndPrune:
         assert store.lookup("ACC_2", Game.GENSHIN, "asia", "BACK", NOW) == -2017
         # Expired entries are pruned regardless.
         assert store.prune({}, NOW + timedelta(days=31)) == 2
+
+
+class TestRememberedSuccesses:
+    def test_success_is_keyed_by_account_game_region_and_code(self, tmp_path):
+        store = _store(tmp_path)
+        store.record_success("ACC_2", Game.STAR_RAIL, "asia", "CODE1", NOW)
+        assert store.lookup_success("ACC_2", Game.STAR_RAIL, "asia", "CODE1", NOW)
+        assert not store.lookup_success("ACC_3", Game.STAR_RAIL, "asia", "CODE1", NOW)
+        assert not store.lookup_success("ACC_2", Game.STAR_RAIL, "euro", "CODE1", NOW)
+        assert not store.lookup_success("ACC_2", Game.STAR_RAIL, "asia", "CODE2", NOW)
+        # 30-day TTL, like -2017.
+        assert not store.lookup_success(
+            "ACC_2", Game.STAR_RAIL, "asia", "CODE1", NOW + timedelta(days=31)
+        )
+
+    def test_success_round_trip_and_old_state_file_still_loads(self, tmp_path):
+        store = _store(tmp_path)
+        store.record_success("ACC_2", Game.STAR_RAIL, "asia", "CODE1", NOW)
+        store.record("ACC_2", Game.STAR_RAIL, "asia", "USED", -2017, NOW)
+        assert store.save() is True
+
+        reloaded = _store(tmp_path)
+        reloaded.load()
+        assert reloaded.lookup_success("ACC_2", Game.STAR_RAIL, "asia", "CODE1", NOW)
+        assert reloaded.lookup("ACC_2", Game.STAR_RAIL, "asia", "USED", NOW) == -2017
+
+        # A state file from before success tracking has no
+        # success_entries key and must load unchanged.
+        old = _store(tmp_path)
+        old.path.parent.mkdir(parents=True, exist_ok=True)
+        old.path.write_text(
+            json.dumps({"version": 1, "entries": reloaded.entries}),
+            encoding="utf-8",
+        )
+        old.load()
+        assert old.success_entries == {}
+        assert old.lookup("ACC_2", Game.STAR_RAIL, "asia", "USED", NOW) == -2017
+
+    def test_success_prunes_after_absent_runs_and_expiry(self, tmp_path):
+        store = _store(tmp_path)
+        store.record_success("ACC_2", Game.STAR_RAIL, "asia", "GONE", NOW)
+        assert store.prune({Game.STAR_RAIL: {"OTHER"}}, NOW) == 0
+        assert store.prune({Game.STAR_RAIL: {"OTHER"}}, NOW) == 0
+        assert store.prune({Game.STAR_RAIL: {"OTHER"}}, NOW) == 1
+        assert store.success_entries == {}
+        store.record_success("ACC_2", Game.STAR_RAIL, "asia", "OLD", NOW)
+        assert store.prune({}, NOW + timedelta(days=31)) == 1
 
 
 class TestMalformedEntries:
