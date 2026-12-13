@@ -54,6 +54,8 @@ def result_filename(
 
 
 def _redeem_status(result: RedeemResult) -> str:
+    if result.get("skipped_already_redeemed"):
+        return "skipped_already_redeemed"
     if result.get("skipped_known_failure"):
         return "skipped_known_failure"
     if result.get("success"):
@@ -92,6 +94,7 @@ def build_run_result(
     account_uids: dict[str, dict[Game, dict[str, str]]],
     failures: list[str],
     exit_code: int,
+    mode: str = "full",
 ) -> dict[str, Any]:
     """Assemble the run document from the in-memory typed results."""
     sensitive = [
@@ -133,6 +136,7 @@ def build_run_result(
             "error_kind": result.get("error_kind"),
             "outcome_unknown": bool(result.get("outcome_unknown")),
             "skipped_known_failure": bool(result.get("skipped_known_failure")),
+            "skipped_already_redeemed": bool(result.get("skipped_already_redeemed")),
             "message": _redact(result.get("message", ""), sensitive),
         }
         for account, games in redeem_results.items()
@@ -153,6 +157,7 @@ def build_run_result(
             "duration_seconds": round((finished_at - started_at).total_seconds(), 1),
             "trace_id": trace_id,
             "trigger": trigger,
+            "mode": mode,
             "commit": commit,
             "exit_code": exit_code,
         },
@@ -182,6 +187,9 @@ def build_run_result(
             ),
             "redeem_skipped_known": sum(
                 entry["status"] == "skipped_known_failure" for entry in redeem
+            ),
+            "redeem_skipped_redeemed": sum(
+                entry["status"] == "skipped_already_redeemed" for entry in redeem
             ),
         },
     }

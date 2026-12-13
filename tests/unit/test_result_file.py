@@ -49,6 +49,11 @@ def _data(**overrides):
                         "error_kind": "provider",
                         "skipped_known_failure": True,
                     },
+                    "DONE": {
+                        "success": False,
+                        "message": "already redeemed",
+                        "skipped_already_redeemed": True,
+                    },
                     "LOST": {
                         "success": False,
                         "message": "net",
@@ -90,6 +95,7 @@ class TestBuildRunResult:
             "redeem_ok": 1,
             "redeem_failed": 2,  # USED (failed) + LOST (unknown)
             "redeem_skipped_known": 1,
+            "redeem_skipped_redeemed": 1,
         }
 
     def test_redeem_statuses_and_uid(self):
@@ -99,6 +105,7 @@ class TestBuildRunResult:
             "success",
             "failed",
             "skipped_known_failure",
+            "skipped_already_redeemed",
             "unknown",
         ]
         assert data["redeem"][0]["uid"] == "***001"
@@ -108,7 +115,7 @@ class TestBuildRunResult:
         data = _data()
         text = json.dumps(data)
         assert "800000001" not in text
-        for code in ("CODE1", "USED", "SKIP", "LOST"):
+        for code in ("CODE1", "USED", "SKIP", "DONE", "LOST"):
             assert code not in text
         assert all("code" not in entry for entry in data["redeem"])
 

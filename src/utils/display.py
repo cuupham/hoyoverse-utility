@@ -132,6 +132,8 @@ def display_uids(account_uids: dict[str, dict[Game, dict[str, str]]]) -> None:
 
 def _short_redeem_status(res: RedeemResult, codes: list[str] | None = None) -> str:
     """Rút gọn status redeem cho table display."""
+    if res.get("skipped_already_redeemed"):
+        return SYSTEM_MESSAGES["REDEEM_SKIPPED_REDEEMED"]
     if res.get("skipped_known_failure"):
         return SYSTEM_MESSAGES["REDEEM_SKIPPED_KNOWN"]
     if res.get("success"):

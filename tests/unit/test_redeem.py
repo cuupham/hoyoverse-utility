@@ -237,6 +237,37 @@ class TestRedeemCodesForRegion:
         assert result["FRESH"]["success"] is True
 
     @pytest.mark.asyncio
+    async def test_already_redeemed_code_is_skipped_without_api_call_or_delay(
+        self, mock_session, mock_account, tmp_path
+    ):
+        """A code redeemed successfully in an earlier run is skipped;
+        the fresh code after it is the first attempt, so no delay."""
+        from src.utils.known_failures import KnownFailuresStore
+
+        store = KnownFailuresStore(tmp_path / "known.json")
+        store.record_success("TEST_ACC", Game.GENSHIN, "asia", "DONE")
+        with (
+            patch("src.api.redeem_exchange.exchange_cdkey") as mock_exchange,
+            patch("src.api.redeem_exchange.asyncio.sleep") as mock_sleep,
+        ):
+            mock_exchange.return_value = {"success": True, "message": "OK"}
+            result = await redeem_codes_for_region(
+                mock_session,
+                mock_account,
+                Game.GENSHIN,
+                "asia",
+                "800000001",
+                ["DONE", "FRESH"],
+                known_failures=store,
+            )
+
+        assert mock_exchange.call_count == 1  # only FRESH
+        assert mock_sleep.call_count == 0
+        assert result["DONE"]["skipped_already_redeemed"] is True
+        assert result["DONE"]["success"] is False
+        assert result["FRESH"]["success"] is True
+
+    @pytest.mark.asyncio
     async def test_malformed_known_failure_entry_is_attempted_normally(
         self, mock_session, mock_account, tmp_path
     ):

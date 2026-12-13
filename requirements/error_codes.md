@@ -33,6 +33,7 @@ The executable contracts live in [results.py](../src/models/results.py):
 | Known redemption rejection: `-2017` (already used) or `-2011` (rank requirement) for that account/game/region | Report in the log table, job summary and result JSON; does not fail an otherwise healthy run. The known-failure list (`src/utils/known_failures.py`) may skip a repeat attempt entirely |
 | Other provider-level redemption rejection (e.g. `-2016`, `-2001`, `-2003`, `-100`, a cooldown rejection, or a rejection with no retcode) | Preserve message/retcode; exit 1 — the code list may be stale or the provider behaviour may have changed |
 | Redemption skipped from the known-failure list | Report as `skipped_known_failure` in the result JSON/summary; does not fail the run |
+| Redemption skipped because the same account/game/region/code already redeemed successfully in an earlier run | Report as `skipped_already_redeemed` in the result JSON/summary; does not fail the run and is not counted as a fresh success |
 | Codes exist but no account has any matching code/game/UID combination | Report the condition; does not fail an otherwise healthy run |
 | Some accounts/games have no character, while other combinations are eligible | Skip the unmatched combinations; redeem eligible ones normally |
 | Healthy reads with no available codes | Exit 0 |

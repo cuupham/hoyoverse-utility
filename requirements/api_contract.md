@@ -42,7 +42,7 @@ Owner: [fetch_cdkeys](../src/api/redeem_fetch.py), URLS.fetch_cdkeys, GET with g
 
 The wrapper requires a modules list. Missing/null exchange_group or bonuses and absent exchange_code contribute no code. Malformed present container types or non-string exchange_code are schema failures. Nonempty codes are trimmed and deduplicated.
 
-Per-game fallback is owned by [main.py](../src/main.py): try accounts sequentially until a nonempty success, retaining successful empty results separately from errors. Different games remain concurrent. Publicly discovered codes are then shared across usable accounts.
+Per-game fallback is owned by [main.py](../src/main.py): the code list is shared across accounts, so any successful fetch (empty or not) is the answer for that game and stops there — normally one request per game. Another account is tried sequentially only when the fetch itself failed. Different games remain concurrent. Publicly discovered codes are then shared across usable accounts.
 
 ## UID discovery
 
@@ -56,7 +56,7 @@ Owner: [redeem_exchange.py](../src/api/redeem_exchange.py), GameInfo.redeem_url 
 
 Wire params remain cdkey, game_biz, lang, region, t and uid. REDEEM_LANG is distinct from RPC_LANGUAGE. Short region codes are resolved through REGIONS before calling the provider. Successful null data is allowed for this acknowledgment; nonzero retcodes preserve message/retcode with error_kind=provider.
 
-Games/accounts may run concurrently. Regions for one account/game and codes for a region run sequentially; the configured delay between codes remains. No rejection suppresses other codes or later regions, and no global-expiry cache is inferred from undocumented retcodes.
+Games/accounts may run concurrently. Regions for one account/game and codes for a region run sequentially; the configured delay between attempted codes remains. A tuple already redeemed successfully, or with a remembered stable rejection, is skipped without a provider call (`skipped_already_redeemed` / `skipped_known_failure`). No rejection suppresses other codes or later regions, and no global-expiry cache is inferred from undocumented retcodes.
 
 ## Verification boundary
 
