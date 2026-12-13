@@ -95,6 +95,8 @@ def build_run_result(
     failures: list[str],
     exit_code: int,
     mode: str = "full",
+    batch_offline_at: dict[Game, int | None] | None = None,
+    skipped_inactive: dict[Game, int] | None = None,
 ) -> dict[str, Any]:
     """Assemble the run document from the in-memory typed results."""
     sensitive = [
@@ -172,6 +174,26 @@ def build_run_result(
             for account in accounts
         ],
         "checkin": checkin,
+        # Batch deadline per game (guide/material offline_at); only
+        # games that actually had a batch or inactive skips appear.
+        "cdkey_batches": [
+            {
+                "game": game.value.code,
+                "game_name": game.value.name,
+                "offline_at": offline,
+                "offline_at_utc": (
+                    datetime.fromtimestamp(offline, tz=timezone.utc).strftime(
+                        "%Y-%m-%dT%H:%M:%SZ"
+                    )
+                    if offline is not None
+                    else None
+                ),
+                "skipped_inactive": (skipped_inactive or {}).get(game, 0),
+            }
+            for game in Game
+            for offline in [(batch_offline_at or {}).get(game)]
+            if offline is not None or (skipped_inactive or {}).get(game, 0)
+        ],
         "redeem": redeem,
         "failures": [_redact(failure, sensitive) for failure in failures],
         "summary": {
@@ -191,6 +213,7 @@ def build_run_result(
             "redeem_skipped_redeemed": sum(
                 entry["status"] == "skipped_already_redeemed" for entry in redeem
             ),
+            "redeem_skipped_inactive": sum((skipped_inactive or {}).values()),
         },
     }
 

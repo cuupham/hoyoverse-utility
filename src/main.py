@@ -161,6 +161,14 @@ async def fetch_redemption_data(
         {game: result.data for game, result in cdkeys.items() if result.success},
         account_uids,
         errors,
+        batch_offline_at={
+            game: result.offline_at for game, result in cdkeys.items() if result.success
+        },
+        skipped_inactive={
+            game: result.skipped_inactive
+            for game, result in cdkeys.items()
+            if result.success
+        },
     )
 
 
@@ -386,6 +394,8 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     checkin_results: CheckinResults = {}
     redeem_results: RedemptionResults = {}
     cdkeys: dict[Game, list[str]] = {game: [] for game in Game}
+    batch_offline_at: dict[Game, int | None] = {}
+    skipped_inactive: dict[Game, int] = {}
     account_uids: dict[str, dict[Game, dict[str, str]]] = {}
     validation_masks: dict[str, str | None] = {}
     valid_names: set[str] = set()
@@ -427,6 +437,8 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
 
             # Bước 4: Redeem (dựa trên dữ liệu đã fetch)
             cdkeys = redemption_data.cdkeys
+            batch_offline_at = redemption_data.batch_offline_at
+            skipped_inactive = redemption_data.skipped_inactive
             account_uids = redemption_data.account_uids
             failures += redemption_data.errors
 
@@ -477,12 +489,20 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         failures=failures,
         exit_code=exit_code,
         mode=mode,
+        batch_offline_at=batch_offline_at,
+        skipped_inactive=skipped_inactive,
     )
     # Ghi file kết quả không được đổi exit code (write_run_result nuốt lỗi I/O).
     write_run_result(result_data)
 
     write_job_summary(
-        checkin_results, failures, ctx.elapsed_seconds, redeem_results, mode=mode
+        checkin_results,
+        failures,
+        ctx.elapsed_seconds,
+        redeem_results,
+        mode=mode,
+        batch_offline_at=batch_offline_at,
+        skipped_inactive=skipped_inactive,
     )
     if exit_code:
         sys.exit(1)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from datetime import datetime, timedelta, timezone
 
 from src.config import SYSTEM_MESSAGES
 from src.models.game import Game
@@ -88,12 +89,35 @@ def _redeem_section(redeem_results: RedemptionResults) -> list[str]:
     return lines
 
 
+def _batch_lines(
+    batch_offline_at: dict[Game, int | None] | None,
+    skipped_inactive: dict[Game, int] | None,
+) -> list[str]:
+    """Batch deadline lines, so a failure alert can state the time left."""
+    lines = []
+    for game in Game:
+        offline = (batch_offline_at or {}).get(game)
+        skipped = (skipped_inactive or {}).get(game, 0)
+        if offline is None and not skipped:
+            continue
+        details = []
+        if offline is not None:
+            vn = datetime.fromtimestamp(offline, tz=timezone(timedelta(hours=7)))
+            details.append(f"hết hạn {vn:%H:%M %d/%m/%Y} (giờ VN)")
+        if skipped:
+            details.append(f"bỏ qua {skipped} code OFF/hết hạn")
+        lines.append(f"- Batch code {game.value.name}: " + ", ".join(details))
+    return lines
+
+
 def build_summary(
     checkin_results: CheckinResults,
     failures: list[str],
     seconds: float,
     redeem_results: RedemptionResults | None = None,
     mode: str = "full",
+    batch_offline_at: dict[Game, int | None] | None = None,
+    skipped_inactive: dict[Game, int] | None = None,
 ) -> str:
     if mode == "redeem-only":
         verdict = "THẤT BẠI" if failures else "THÀNH CÔNG"
@@ -123,6 +147,9 @@ def build_summary(
         ]
     if redeem_results:
         lines += _redeem_section(redeem_results)
+    batch_lines = _batch_lines(batch_offline_at, skipped_inactive)
+    if batch_lines:
+        lines += ["", *batch_lines]
     if failures:
         known_codes = [
             code
@@ -147,6 +174,8 @@ def write_job_summary(
     seconds: float,
     redeem_results: RedemptionResults | None = None,
     mode: str = "full",
+    batch_offline_at: dict[Game, int | None] | None = None,
+    skipped_inactive: dict[Game, int] | None = None,
 ) -> None:
     path = os.environ.get(SUMMARY_PATH_ENV)
     if not path:
@@ -155,7 +184,15 @@ def write_job_summary(
     try:
         with open(path, "a", encoding="utf-8") as summary:
             summary.write(
-                build_summary(checkin_results, failures, seconds, redeem_results, mode)
+                build_summary(
+                    checkin_results,
+                    failures,
+                    seconds,
+                    redeem_results,
+                    mode,
+                    batch_offline_at=batch_offline_at,
+                    skipped_inactive=skipped_inactive,
+                )
             )
     except OSError:
         pass
