@@ -225,6 +225,108 @@ class TestMainExitPaths:
         assert result["run"]["exit_code"] == 0
         assert result["checkin"] == []
 
+    async def test_checkin_only_mode_skips_fetch_and_redeem(
+        self, mock_account, valid_cookie, tmp_path
+    ):
+        """checkin-only: validate + check-in only — no code fetch, no
+        UID fetch, no redeem, redeem-outcome state untouched."""
+        session = AsyncMock()
+        session.__aenter__.return_value = session
+        checkin_results = {
+            "ACC_1": {
+                game: {
+                    "success": True,
+                    "status": "claimed",
+                    "message": "OK",
+                    "day": 1,
+                }
+                for game in Game
+            }
+        }
+        with (
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
+            patch("src.main.create_session", return_value=session),
+            patch(
+                "src.main.validate_accounts",
+                new=AsyncMock(return_value=AccountValidationResult([mock_account])),
+            ) as validate,
+            patch(
+                "src.main.run_checkin", new=AsyncMock(return_value=checkin_results)
+            ) as checkin,
+            patch("src.main.fetch_redemption_data", new=AsyncMock()) as fetch_data,
+            patch("src.main.fetch_cdkeys", new=AsyncMock()) as fetch_codes,
+            patch("src.main.fetch_all_uids", new=AsyncMock()) as fetch_uids,
+            patch("src.main.run_redeem_for_all", new=AsyncMock()) as redeem_all,
+            patch("src.main.run_redeem_for_account", new=AsyncMock()) as redeem_one,
+            patch("src.main.KnownFailuresStore") as store,
+        ):
+            await main_module.main(
+                main_module.parse_cli_args(["--mode", "checkin-only"])
+            )
+        validate.assert_awaited_once()
+        checkin.assert_awaited_once()
+        fetch_data.assert_not_awaited()
+        fetch_codes.assert_not_awaited()
+        fetch_uids.assert_not_awaited()
+        redeem_all.assert_not_awaited()
+        redeem_one.assert_not_awaited()
+        store.assert_not_called()
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        result = json.loads(files[0].read_text(encoding="utf-8"))
+        assert result["run"]["mode"] == "checkin-only"
+        assert result["run"]["exit_code"] == 0
+        assert len(result["checkin"]) == len(Game)
+        assert result["redeem"] == []
+        assert result["summary"]["checkin_ok"] == len(Game)
+        assert result["summary"]["redeem_ok"] == 0
+        assert result["summary"]["redeem_failed"] == 0
+        assert result["failures"] == []
+
+    async def test_checkin_only_failure_exits_one_without_fetch_or_redeem(
+        self, mock_account, valid_cookie, tmp_path
+    ):
+        session = AsyncMock()
+        session.__aenter__.return_value = session
+        checkin_results = {
+            "ACC_1": {
+                game: {
+                    "success": False,
+                    "status": "failed",
+                    "message": "boom",
+                    "retcode": -1,
+                }
+                for game in Game
+            }
+        }
+        with (
+            patch("src.main.load_accounts", return_value={"ACC_1": valid_cookie}),
+            patch("src.main.create_session", return_value=session),
+            patch(
+                "src.main.validate_accounts",
+                new=AsyncMock(return_value=AccountValidationResult([mock_account])),
+            ),
+            patch(
+                "src.main.run_checkin", new=AsyncMock(return_value=checkin_results)
+            ) as checkin,
+            patch("src.main.fetch_redemption_data", new=AsyncMock()) as fetch_data,
+            patch("src.main.run_redeem_for_all", new=AsyncMock()) as redeem_all,
+            pytest.raises(SystemExit, match="1"),
+        ):
+            await main_module.main(
+                main_module.parse_cli_args(["--mode", "checkin-only"])
+            )
+        checkin.assert_awaited_once()
+        fetch_data.assert_not_awaited()
+        redeem_all.assert_not_awaited()
+        files = list((tmp_path / "results").glob("*.json"))
+        assert len(files) == 1
+        result = json.loads(files[0].read_text(encoding="utf-8"))
+        assert result["run"]["mode"] == "checkin-only"
+        assert result["run"]["exit_code"] == 1
+        assert result["redeem"] == []
+        assert len(result["failures"]) == len(Game)
+
     @pytest.mark.asyncio
     async def test_no_env_accounts_exits(self, tmp_path):
         with (
@@ -406,12 +508,14 @@ class TestMainExitPaths:
                 new_callable=AsyncMock,
                 return_value=AccountValidationResult([mock_account]),
             ),
-            patch("src.main.run_checkin", new_callable=AsyncMock, return_value={}),
+            patch(
+                "src.main.run_checkin", new_callable=AsyncMock, return_value={}
+            ) as mock_checkin,
             patch(
                 "src.main.fetch_redemption_data",
                 new_callable=AsyncMock,
                 return_value=RedemptionData(cdkeys, uids),
-            ),
+            ) as mock_fetch,
             patch(
                 "src.main.run_redeem_for_all",
                 new_callable=AsyncMock,
@@ -419,6 +523,9 @@ class TestMainExitPaths:
             ) as mock_redeem,
         ):
             await main_module.main()
+            # full (default) keeps its behavior: check-in + fetch + redeem.
+            mock_checkin.assert_awaited_once()
+            mock_fetch.assert_awaited_once()
             mock_redeem.assert_awaited_once()
 
         files = list((tmp_path / "results").glob("*.json"))
@@ -546,6 +653,9 @@ class TestMainExitPaths:
         assert main_module.parse_cli_args([]).mode == "full"
         assert main_module.parse_cli_args(["--mode", "redeem-only"]).mode == (
             "redeem-only"
+        )
+        assert main_module.parse_cli_args(["--mode", "checkin-only"]).mode == (
+            "checkin-only"
         )
 
 
