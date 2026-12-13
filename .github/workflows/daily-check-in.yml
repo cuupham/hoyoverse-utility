@@ -52,14 +52,19 @@ jobs:
           pip install -r requirements.txt
           python -c "from curl_cffi import requests; assert requests.AsyncSession"
 
+      # Key restore duy nhất theo run nên không bao giờ exact-hit một
+      # entry cũ; restore-keys theo prefix branch lấy bản save mới nhất
+      # (entry cũ dạng redeem-state-v1-<branch> không khớp prefix này).
+      # Dùng cache/restore thay vì cache gộp để bước save tường minh bên
+      # dưới là nơi ghi duy nhất, tránh post-job save tranh cùng key.
       - name: Restore known redeem outcomes
         if: inputs.mode != 'checkin-only'
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: state/redeem-known-failures.json
-          key: redeem-state-v1-${{ github.ref_name }}
+          key: redeem-state-v1-${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
-            redeem-state-v1-
+            redeem-state-v1-${{ github.ref_name }}-
 
       - name: Run check-in and redeem
         env:
