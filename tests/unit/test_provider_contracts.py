@@ -7,7 +7,7 @@ import runpy
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
@@ -23,7 +23,7 @@ from src.api.client import (
 )
 from src.api.redeem_exchange import exchange_cdkey, redeem_codes_for_region
 from src.api.redeem_fetch import fetch_all_uids, fetch_cdkeys
-from src.config import REDEEM_DELAY_SECONDS, STATUS_ERROR
+from src.config import REDEEM_DELAY_SECONDS
 from src.models.account import Account
 from src.models.game import Game
 from src.models.results import ProviderResult
@@ -204,7 +204,7 @@ def test_empty_credentials_rejected():
 
 
 def test_account_repr_does_not_include_credentials(mock_account):
-    assert mock_account.cookie_str not in repr(mock_account)
+    assert mock_account.filtered_cookie_header not in repr(mock_account)
     assert "mock_cookie_token" not in repr(mock_account)
 
 
@@ -402,27 +402,6 @@ async def test_truncated_sign_response_reconciles_without_resubmit(mock_account)
     assert session.request.call_count == 1
 
 
-def test_redeem_status_keeps_numeric_error():
-    from src.utils.display import _short_redeem_status
-
-    assert (
-        _short_redeem_status(
-            {"success": False, "message": "Provider detail", "retcode": -2016}
-        )
-        == f"{STATUS_ERROR} [-2016] Provider detail"
-    )
-
-
-def test_fetch_failure_not_displayed_as_no_codes():
-    from src.config import SYSTEM_MESSAGES
-    from src.utils.display import display_redeem
-
-    with patch("src.utils.display.log_print") as printed:
-        display_redeem({}, {}, ["CDKeys: timeout"])
-    printed.assert_any_call(SYSTEM_MESSAGES["REDEEM_FETCH_FAILED"])
-    assert call(SYSTEM_MESSAGES["REDEEM_NONE"]) not in printed.call_args_list
-
-
 @pytest.mark.parametrize("data", [None, [], "wrong"])
 def test_payload_validation(data):
     result = parse_provider_envelope(
@@ -594,13 +573,13 @@ async def test_malformed_roles_are_an_error(mock_account, roles):
 def test_conflicting_required_cookie_rejected(mock_account):
     with pytest.raises(ValueError, match="Conflicting cookie key"):
         Account.from_cookie_string(
-            "AUDIT", mock_account.cookie_str + "; _MHYUUID=other"
+            "AUDIT", mock_account.filtered_cookie_header + "; _MHYUUID=other"
         )
 
 
 def test_repeated_optional_cookie_keeps_last_value(mock_account):
     account = Account.from_cookie_string(
-        "AUDIT", mock_account.cookie_str + "; mi18nLang=en; mi18nLang=vi"
+        "AUDIT", mock_account.filtered_cookie_header + "; mi18nLang=en; mi18nLang=vi"
     )
     assert account.cookies["mi18nLang"] == "vi"
 

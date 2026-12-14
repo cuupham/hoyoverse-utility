@@ -129,7 +129,7 @@ async def test_run_outcome_fails_on_redeem_rejections_and_operational_errors(
         patch.object(
             app,
             "load_accounts",
-            return_value={mock_account.name: mock_account.cookie_str},
+            return_value={mock_account.name: mock_account.filtered_cookie_header},
         ),
         patch.object(app, "create_session", return_value=session),
         patch.object(app, "validate_accounts", new=AsyncMock(return_value=validation)),
@@ -179,7 +179,7 @@ def test_local_account_loader_prefers_env_without_reading_fallback(
     with (
         patch(
             "tests.support.accounts.get_accounts_from_env",
-            return_value={"ACC_1": mock_account.cookie_str},
+            return_value={"ACC_1": mock_account.filtered_cookie_header},
         ),
         patch.object(
             Path, "read_text", side_effect=AssertionError("must not read fallback")
@@ -192,28 +192,34 @@ def test_local_account_loader_prefers_env_without_reading_fallback(
 def test_local_account_loader_reads_only_explicit_fallback(mock_account, tmp_path):
     cookie_file = tmp_path / ".env.ps1"
     cookie_file.write_text(
-        f'$env:ACC_1 = "{mock_account.cookie_str}"', encoding="utf-8"
+        f'$env:ACC_1 = "{mock_account.filtered_cookie_header}"', encoding="utf-8"
     )
     with patch("tests.support.accounts.get_accounts_from_env", return_value={}):
         accounts = load_live_accounts(cookie_file)
-    assert accounts[0].cookie_str == mock_account.cookie_str
+    assert accounts[0].filtered_cookie_header == mock_account.filtered_cookie_header
 
 
 def test_local_account_loader_reads_sh_fallback(mock_account, tmp_path):
     sh_file = tmp_path / ".env.sh"
-    sh_file.write_text(f"ACC_1='{mock_account.cookie_str}'\n", encoding="utf-8")
+    sh_file.write_text(
+        f"ACC_1='{mock_account.filtered_cookie_header}'\n", encoding="utf-8"
+    )
     with patch("tests.support.accounts.get_accounts_from_env", return_value={}):
         accounts = load_live_accounts(tmp_path / ".env.ps1", sh_file)
-    assert accounts[0].cookie_str == mock_account.cookie_str
+    assert accounts[0].filtered_cookie_header == mock_account.filtered_cookie_header
 
 
 def test_local_account_loader_rejects_duplicate_across_fallbacks(
     mock_account, tmp_path
 ):
     ps1 = tmp_path / ".env.ps1"
-    ps1.write_text(f'$env:ACC_1 = "{mock_account.cookie_str}"', encoding="utf-8")
+    ps1.write_text(
+        f'$env:ACC_1 = "{mock_account.filtered_cookie_header}"', encoding="utf-8"
+    )
     sh_file = tmp_path / ".env.sh"
-    sh_file.write_text(f"ACC_1='{mock_account.cookie_str}'\n", encoding="utf-8")
+    sh_file.write_text(
+        f"ACC_1='{mock_account.filtered_cookie_header}'\n", encoding="utf-8"
+    )
     with (
         patch("tests.support.accounts.get_accounts_from_env", return_value={}),
         pytest.raises(ValueError, match="Duplicate account configuration"),
