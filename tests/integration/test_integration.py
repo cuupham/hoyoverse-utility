@@ -46,7 +46,7 @@ class TestIntegrationFlow:
         with (
             patch(
                 "src.main.load_accounts",
-                return_value={mock_account.name: mock_account.cookie_str},
+                return_value={mock_account.name: mock_account.filtered_cookie_header},
             ),
             patch("src.main.create_session", return_value=session),
             patch(

@@ -17,7 +17,7 @@ class TestBuildRpcHeaders:
         headers = build_rpc_headers(
             mock_account, "hoyolab", '{"page":"test"}', "TestPage"
         )
-        assert headers["Cookie"] == mock_account.cookie_str
+        assert headers["Cookie"] == mock_account.filtered_cookie_header
         assert headers["x-rpc-device_id"] == mock_account.mhy_uuid
         assert headers["x-rpc-page_name"] == "TestPage"
         assert "x-rpc-signgame" not in headers
