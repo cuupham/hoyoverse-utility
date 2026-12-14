@@ -101,6 +101,7 @@ async def exchange_cdkey(
         headers,
         params=params,
         retry=False,
+        cookie_jar=account.cookie_jar,
     )
 
     parsed = parse_provider_envelope(result, allow_null_data=True)

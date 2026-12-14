@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping
 
+from src.utils.cookie_jar import SessionCookieJar
+
 # Required keys để đảm bảo cookie hoạt động
 REQUIRED_COOKIE_KEYS = ["_MHYUUID", "_HYVUUID", "cookie_token_v2", "account_id_v2"]
 
@@ -20,6 +22,12 @@ class Account:
     cookie_str: str = field(repr=False)
     cookies: Mapping[str, str] = field(
         default_factory=lambda: MappingProxyType({}), repr=False
+    )
+    # Server-set cookies for this account only, absorbed during the
+    # run (see src/utils/cookie_jar.py). Mutable by design; excluded
+    # from equality/repr so Account identity stays the secret snapshot.
+    cookie_jar: SessionCookieJar = field(
+        default_factory=SessionCookieJar, repr=False, compare=False
     )
 
     @classmethod

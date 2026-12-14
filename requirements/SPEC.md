@@ -88,7 +88,7 @@ mi18nLang=en-us; _HYVUUID=xxx; _MHYUUID=xxx; cookie_token_v2=xxx; account_mid_v2
 
 ### 2.4. Account model
 
-[Account](../src/models/account.py) stores raw cookies privately for request headers and a read-only parsed mapping for required fields. Account.from_cookie_string parses supplied text; it does not read environment variables. Blank credentials and duplicate keys are rejected. Frozen attributes plus MappingProxyType prevent normal mutation; credentials are excluded from repr. This does not make Account a supported dictionary key.
+[Account](../src/models/account.py) stores raw cookies privately for request headers and a read-only parsed mapping for required fields. Account.from_cookie_string parses supplied text; it does not read environment variables. Blank credentials and duplicate keys are rejected. Frozen attributes plus MappingProxyType prevent normal mutation; credentials are excluded from repr. This does not make Account a supported dictionary key. Each account also owns an in-memory cookie jar ([src/utils/cookie_jar.py](../src/utils/cookie_jar.py)): `Set-Cookie` values the server returns during a run (time-relative, e.g. WAF `acw_tc`/`cdn_sec_tc` with `Max-Age=3600`, session `SERVERID`/`SERVERCORSID`) are absorbed with their relative lifetime computed from receipt, scoped by Domain/Path, and overlaid on the secret cookie for later requests to the same host — including a server-side auth rotation mid-run. Jars are per-account, never shared across concurrent accounts, and never written back to the secret. The copied `DEVICEFP`/`DEVICEFP_SEED_ID`/`DEVICEFP_SEED_TIME` trio is stripped from outgoing headers: its seed time is a timestamp snapshot that cannot be refreshed by editing the number.
 
 ## 3. GitHub Actions
 
