@@ -4,7 +4,7 @@ import asyncio
 import dataclasses
 import json
 import runpy
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, call, patch
@@ -225,7 +225,7 @@ async def test_provider_parser_rejects_invalid_envelopes_after_http_success(enve
 @pytest.mark.parametrize("method,retry", [("POST", True), ("GET", False)])
 async def test_mutating_request_not_retried_after_timeout(method, retry):
     session = MagicMock(
-        request=MagicMock(return_value=MockAsyncCM(side_effect=asyncio.TimeoutError()))
+        request=MagicMock(return_value=MockAsyncCM(side_effect=TimeoutError()))
     )
     with patch("src.api.client.asyncio.sleep", new=AsyncMock()):
         result = await request_json(
@@ -374,9 +374,7 @@ async def test_long_retry_after_returns_failure_without_retrying_early():
 
 
 def test_retry_after_dates_and_invalid_values():
-    future = format_datetime(
-        datetime.now(timezone.utc) + timedelta(seconds=20), usegmt=True
-    )
+    future = format_datetime(datetime.now(UTC) + timedelta(seconds=20), usegmt=True)
     assert 0 < _retry_after(future, 5) <= 20
     assert _retry_after("invalid", 5) == 5
     assert _retry_after(None, 5) == 5
@@ -611,16 +609,18 @@ async def test_health_assertion_rejects_transport_failure(mock_account):
     path = Path(__file__).resolve().parents[1] / "api_health" / "test_api_health.py"
     health = runpy.run_path(str(path))
     method = health["TestCDKeyFetchEndpoint"].test_cdkey_fetch_responds
-    with patch.dict(
-        method.__globals__,
-        {
-            "fetch_cdkeys": AsyncMock(
-                return_value=ProviderResult([], error="Network connection failed")
-            )
-        },
+    with (
+        patch.dict(
+            method.__globals__,
+            {
+                "fetch_cdkeys": AsyncMock(
+                    return_value=ProviderResult([], error="Network connection failed")
+                )
+            },
+        ),
+        pytest.raises(AssertionError, match="Network connection failed"),
     ):
-        with pytest.raises(AssertionError, match="Network connection failed"):
-            await method(
-                health["TestCDKeyFetchEndpoint"](), None, mock_account, Game.GENSHIN
-            )
+        await method(
+            health["TestCDKeyFetchEndpoint"](), None, mock_account, Game.GENSHIN
+        )
     assert "TestRedeemEndpoint" not in health

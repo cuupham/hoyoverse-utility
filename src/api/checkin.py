@@ -37,6 +37,22 @@ from src.models.results import (
 )
 from src.utils.sanitize import sanitize_remote_text
 
+# Sign errors where the sign may still have applied server-side, so the
+# outcome is reconciled by re-reading sign info before reporting.
+# Deliberately broader than redeem's set (redeem_exchange.py): check-in
+# treats every http_error as ambiguous, redeem only 3xx/5xx, because a
+# redeem POST must not be reclassified on a definite 4xx answer.
+_AMBIGUOUS_SIGN_ERROR_KINDS: frozenset[ErrorKind] = frozenset(
+    {
+        "timeout",
+        "network",
+        "http_error",
+        "invalid_json",
+        "invalid_response",
+        "unknown",
+    }
+)
+
 
 def _already_claimed_result(info: CheckinInfoResult) -> CheckinResult:
     return CheckinResult(
@@ -48,33 +64,34 @@ def _already_claimed_result(info: CheckinInfoResult) -> CheckinResult:
 
 
 def _failed_result(
-    message: str, retcode: int | None, error_kind: ErrorKind | None
+    message: str,
+    retcode: int | None,
+    error_kind: ErrorKind | None,
+    *,
+    unknown: bool = False,
 ) -> CheckinResult:
-    """HoYoLAB reports a missing character on info or sign depending on the game."""
+    """Failed sign; ``unknown`` marks an unconfirmed outcome, like redeem.
+
+    HoYoLAB reports a missing character on info or sign depending on
+    the game, hence the no_character status keyed on the retcode.
+    """
     result = CheckinResult(
         success=False,
-        status="no_character" if retcode == RETCODE_NO_CHARACTER else "failed",
+        status=(
+            "no_character"
+            if not unknown and retcode == RETCODE_NO_CHARACTER
+            else "failed"
+        ),
         day=None,
-        message=message,
+        message=(
+            f"{SYSTEM_MESSAGES['REDEEM_OUTCOME_UNKNOWN']} · {message}"
+            if unknown
+            else message
+        ),
         error_kind=error_kind,
     )
-    if retcode is not None:
-        result["retcode"] = retcode
-    return result
-
-
-def _unknown_result(
-    message: str, retcode: int | None, error_kind: ErrorKind | None
-) -> CheckinResult:
-    """Sign outcome could not be confirmed; report it as unconfirmed, like redeem."""
-    result = CheckinResult(
-        success=False,
-        status="failed",
-        day=None,
-        message=f"{SYSTEM_MESSAGES['REDEEM_OUTCOME_UNKNOWN']} · {message}",
-        error_kind=error_kind,
-        outcome_unknown=True,
-    )
+    if unknown:
+        result["outcome_unknown"] = True
     if retcode is not None:
         result["retcode"] = retcode
     return result
@@ -222,25 +239,18 @@ async def do_checkin(
         # Any transport failure leaves the outcome unconfirmed, so reconcile
         # by reading state; a definite provider rejection needs no read-back.
         ambiguous = (
-            parsed.error_kind
-            in {
-                "timeout",
-                "network",
-                "http_error",
-                "invalid_json",
-                "invalid_response",
-                "unknown",
-            }
+            parsed.error_kind in _AMBIGUOUS_SIGN_ERROR_KINDS
             or parsed.retcode == RETCODE_ALREADY_SIGNED
         )
         if ambiguous:
             reconciled = await _reconcile_sign(session, account, game)
             if reconciled is not None:
                 return reconciled
-            return _unknown_result(
+            return _failed_result(
                 parsed.error or SYSTEM_MESSAGES["REQUEST_FAILED"],
                 parsed.retcode,
                 parsed.error_kind,
+                unknown=True,
             )
         return _failed_result(
             parsed.error or SYSTEM_MESSAGES["REQUEST_FAILED"],
@@ -268,8 +278,11 @@ async def do_checkin(
         if reconciled is not None:
             return reconciled
         # The sign response was unreadable, so the sign may have applied.
-        return _unknown_result(
-            SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"], 0, "invalid_response"
+        return _failed_result(
+            SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
+            0,
+            "invalid_response",
+            unknown=True,
         )
     if risk.get("is_risk") or (
         risk.get("risk_code") and risk.get("gt") and risk.get("challenge")
@@ -296,4 +309,4 @@ async def run_checkin_for_account(
     """Chạy check-in cho 1 account với tất cả games."""
     tasks = [do_checkin(session, account, game) for game in Game]
     game_results = await asyncio.gather(*tasks)
-    return dict(zip(Game, game_results))
+    return dict(zip(Game, game_results, strict=True))

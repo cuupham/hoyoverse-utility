@@ -1,12 +1,12 @@
 """Tests for the known-failure skip list (src/utils/known_failures.py)."""
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from src.models.game import Game
 from src.utils.known_failures import KnownFailuresStore
 
-NOW = datetime(2026, 12, 7, 2, 45, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 7, 2, 45, tzinfo=UTC)
 
 
 def _store(tmp_path):

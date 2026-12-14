@@ -1,4 +1,8 @@
-"""Shared JSON serialization and browser fallback constants."""
+"""Browser fingerprint profile and shared JSON serialization.
+
+Boundary: fingerprint/version-locked values live here; operational
+settings, messages and provider codes live in src/config.py.
+"""
 
 # TLS/HTTP2 impersonation target and every version-bearing header MUST
 # stay in sync: a Chrome 152 ClientHello under another User-Agent is
@@ -10,8 +14,7 @@
 # targets. Upgrade procedure: requirements/architecture.md,
 # "Chrome fingerprint upgrades".
 CHROME_VERSION = "152"
-IMPERSONATE_TARGET = "chrome152"
-DEFAULT_CHROME_VERSION = CHROME_VERSION
+IMPERSONATE_TARGET = f"chrome{CHROME_VERSION}"
 # Exact brand list curl_cffi's chrome152 preset sends. Brand names
 # and order change between Chrome versions, so this is a literal:
 # bumping CHROME_VERSION without updating it fails the version-lock

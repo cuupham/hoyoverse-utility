@@ -24,7 +24,7 @@ async def debug_checkin_info() -> int:
         print(error)
         return 1
     if not accounts:
-        print("No accounts. Set ACC_* or tests/auth/.env.ps1")
+        print("No accounts. Set ACC_* or tests/auth/.env.ps1 / .env.sh")
         return 1
     failed = False
     async with create_session() as session:

@@ -3,8 +3,6 @@
 import asyncio
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
 import src.main as main_module
 from src.models.results import AccountValidationResult, RedemptionData
 
@@ -12,7 +10,6 @@ from src.models.results import AccountValidationResult, RedemptionData
 class TestIntegrationFlow:
     """Tests for the main orchestration logic"""
 
-    @pytest.mark.asyncio
     async def test_validate_accounts_filter_logic(self, mock_session, mock_accounts):
         """Verify that validate_accounts correctly filters valid/invalid accounts"""
         # acc1 valid, acc2 invalid
@@ -30,7 +27,6 @@ class TestIntegrationFlow:
             assert valid_accs.errors == ["ACC_2 · Invalid cookie"]
             assert valid_accs.valid_accounts[0].name == "ACC_1"
 
-    @pytest.mark.asyncio
     async def test_main_orchestration_parallel_execution(self, mock_account):
         """A sequential main flow cannot cross this two-task barrier."""
         checkin_started, fetch_started = asyncio.Event(), asyncio.Event()
@@ -64,7 +60,6 @@ class TestIntegrationFlow:
         assert checkin_started.is_set() and fetch_started.is_set()
         session.__aexit__.assert_awaited_once()
 
-    @pytest.mark.asyncio
     @patch("src.main.create_session")
     @patch("src.main.load_accounts")
     @patch("src.main.validate_accounts")

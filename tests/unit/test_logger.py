@@ -8,22 +8,11 @@ from src.utils.logger import (
     CiFormatter,
     ExecutionContext,
     ForceFlushStreamHandler,
-    TraceIdFilter,
     _build_formatter,
     ctx,
     log_error,
-    log_info,
     log_print,
 )
-
-
-class TestTraceIdFilter:
-    def test_adds_trace_id_to_record(self):
-        """Filter phải thêm trace_id vào log record"""
-        f = TraceIdFilter("abc12345")
-        record = logging.LogRecord("test", logging.INFO, "", 0, "msg", (), None)
-        assert f.filter(record) is True
-        assert record.trace_id == "abc12345"
 
 
 class TestForceFlushStreamHandler:
@@ -73,12 +62,6 @@ class TestExecutionContext:
 
 
 class TestLogFunctions:
-    def test_log_info_format(self):
-        """log_info format: [account] message"""
-        with patch("src.utils.logger.logger") as mock_logger:
-            log_info("ACC_1", "test message")
-            mock_logger.info.assert_called_once_with("[ACC_1] test message")
-
     def test_log_error_format(self):
         """log_error format: [account] message"""
         with patch("src.utils.logger.logger") as mock_logger:

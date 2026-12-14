@@ -42,15 +42,17 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from src.config import (
     RETCODE_REDEEM_ALREADY_USED,
     RETCODE_REDEEM_RANK_REQUIREMENT,
 )
 from src.models.game import Game
+from src.models.results import iter_redeem_results
+from src.utils.timekeeping import format_iso_utc, parse_iso_utc
 
 if TYPE_CHECKING:
     from src.models.results import RedemptionResults
@@ -59,10 +61,17 @@ DEFAULT_STATE_PATH = "state/redeem-known-failures.json"
 KNOWN_FAILURES_FILE_ENV = "KNOWN_FAILURES_FILE"
 STATE_VERSION = 1
 
-# retcode -> (TTL, key includes the code?)
-_REMEMBERED: dict[int, tuple[timedelta, bool]] = {
-    RETCODE_REDEEM_ALREADY_USED: (timedelta(days=30), True),
-    RETCODE_REDEEM_RANK_REQUIREMENT: (timedelta(days=7), False),
+
+class _RememberPolicy(NamedTuple):
+    ttl: timedelta
+    key_includes_code: bool
+
+
+# retcode -> remember policy. Every consumer (key building, recording,
+# pruning) reads this table; do not hardcode a retcode elsewhere.
+_REMEMBERED: dict[int, _RememberPolicy] = {
+    RETCODE_REDEEM_ALREADY_USED: _RememberPolicy(timedelta(days=30), True),
+    RETCODE_REDEEM_RANK_REQUIREMENT: _RememberPolicy(timedelta(days=7), False),
 }
 ABSENT_RUNS_TO_PRUNE = 3
 SUCCESS_TTL = timedelta(days=30)
@@ -74,20 +83,18 @@ def default_state_path() -> Path:
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _iso(moment: datetime) -> str:
-    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return format_iso_utc(moment)
 
 
 def _parse_iso(text: str | None) -> datetime | None:
     if not isinstance(text, str):
         return None
     try:
-        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=timezone.utc
-        )
+        return parse_iso_utc(text)
     except ValueError:
         return None
 
@@ -103,6 +110,17 @@ def _as_int(value: Any) -> int | None:
 
 def _as_count(value: Any) -> int:
     return _as_int(value) or 0
+
+
+def _touch(
+    entry: dict[str, Any], moment: datetime, ttl: timedelta | None = None
+) -> None:
+    """Count one hit; with ``ttl`` also renew expiry and reset absence."""
+    entry["hits"] = _as_count(entry.get("hits")) + 1
+    entry["last_seen"] = _iso(moment)
+    if ttl is not None:
+        entry["expires_at"] = _iso(moment + ttl)
+        entry["absent_runs"] = 0
 
 
 def _valid_entry_expiry(entry: Any, retcode: int) -> datetime | None:
@@ -122,7 +140,7 @@ def _valid_entry_expiry(entry: Any, retcode: int) -> datetime | None:
 
 def _key(account: str, game: Game, region: str, code: str | None, retcode: int) -> str:
     parts = [account, game.value.code, region]
-    if _REMEMBERED[retcode][1]:
+    if _REMEMBERED[retcode].key_includes_code:
         parts.append(code or "")
     parts.append(str(retcode))
     return "|".join(parts)
@@ -212,8 +230,7 @@ class KnownFailuresStore:
             expires = _valid_entry_expiry(entry, retcode)
             if expires is None or expires <= moment:
                 continue
-            entry["hits"] = _as_count(entry.get("hits")) + 1
-            entry["last_seen"] = _iso(moment)
+            _touch(entry, moment)
             return entry
         return None
 
@@ -251,8 +268,7 @@ class KnownFailuresStore:
         expires = _parse_iso(entry.get("expires_at"))
         if expires is None or expires <= moment:
             return False
-        entry["hits"] = _as_count(entry.get("hits")) + 1
-        entry["last_seen"] = _iso(moment)
+        _touch(entry, moment)
         return True
 
     def record_success(
@@ -278,10 +294,7 @@ class KnownFailuresStore:
                 "absent_runs": 0,
             }
             self.success_entries[key] = entry
-        entry["last_seen"] = _iso(moment)
-        entry["expires_at"] = _iso(moment + SUCCESS_TTL)
-        entry["hits"] = _as_count(entry.get("hits")) + 1
-        entry["absent_runs"] = 0
+        _touch(entry, moment, ttl=SUCCESS_TTL)
         return True
 
     def record(
@@ -300,7 +313,7 @@ class KnownFailuresStore:
         if retcode not in _REMEMBERED:
             return False
         moment = now or _utcnow()
-        ttl, _ = _REMEMBERED[retcode]
+        ttl = _REMEMBERED[retcode].ttl
         key = _key(account, game, region, code, retcode)
         entry = self.entries.get(key)
         if not isinstance(entry, dict):
@@ -310,17 +323,14 @@ class KnownFailuresStore:
                 "account": account,
                 "game": game.value.code,
                 "region": region,
-                "code": code if _REMEMBERED[retcode][1] else None,
+                "code": code if _REMEMBERED[retcode].key_includes_code else None,
                 "retcode": retcode,
                 "first_seen": _iso(moment),
                 "hits": 0,
                 "absent_runs": 0,
             }
             self.entries[key] = entry
-        entry["last_seen"] = _iso(moment)
-        entry["expires_at"] = _iso(moment + ttl)
-        entry["hits"] = _as_count(entry.get("hits")) + 1
-        entry["absent_runs"] = 0
+        _touch(entry, moment, ttl=ttl)
         if message:
             entry["message"] = message
         return True
@@ -336,29 +346,26 @@ class KnownFailuresStore:
         other failures are ignored.
         """
         recorded = 0
-        for account, games in redeem_results.items():
-            for game, regions in games.items():
-                for region, codes in regions.items():
-                    for code, result in codes.items():
-                        if result.get("skipped_known_failure") or result.get(
-                            "skipped_already_redeemed"
-                        ):
-                            continue
-                        if result.get("success"):
-                            if self.record_success(account, game, region, code, now):
-                                recorded += 1
-                            continue
-                        retcode = result.get("retcode")
-                        if retcode is not None and self.record(
-                            account,
-                            game,
-                            region,
-                            code,
-                            retcode,
-                            now,
-                            result.get("message"),
-                        ):
-                            recorded += 1
+        for account, game, region, code, result in iter_redeem_results(redeem_results):
+            if result.get("skipped_known_failure") or result.get(
+                "skipped_already_redeemed"
+            ):
+                continue
+            if result.get("success"):
+                if self.record_success(account, game, region, code, now):
+                    recorded += 1
+                continue
+            retcode = result.get("retcode")
+            if retcode is not None and self.record(
+                account,
+                game,
+                region,
+                code,
+                retcode,
+                now,
+                result.get("message"),
+            ):
+                recorded += 1
         return recorded
 
     def prune(
@@ -394,9 +401,9 @@ class KnownFailuresStore:
                     del store[key]
                     removed += 1
                     continue
-                if code_keyed or (
-                    _as_int(entry.get("retcode")) == RETCODE_REDEEM_ALREADY_USED
-                ):
+                retcode = _as_int(entry.get("retcode"))
+                policy = _REMEMBERED.get(retcode) if retcode is not None else None
+                if code_keyed or (policy is not None and policy.key_includes_code):
                     game_code = str(entry.get("game") or "")
                     game = next((g for g in Game if g.value.code == game_code), None)
                     codes = fetched.get(game) if game is not None else None

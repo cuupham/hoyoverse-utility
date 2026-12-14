@@ -1,7 +1,7 @@
 """Tests for the per-run JSON result file (src/utils/result_file.py)."""
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from src.models.game import Game
 from src.utils.result_file import (
@@ -10,8 +10,8 @@ from src.utils.result_file import (
     write_run_result,
 )
 
-STARTED = datetime(2026, 12, 6, 2, 45, tzinfo=timezone.utc)
-FINISHED = datetime(2026, 12, 6, 2, 46, 1, tzinfo=timezone.utc)
+STARTED = datetime(2026, 12, 6, 2, 45, tzinfo=UTC)
+FINISHED = datetime(2026, 12, 6, 2, 46, 1, tzinfo=UTC)
 
 
 def _data(**overrides):
