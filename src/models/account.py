@@ -9,6 +9,22 @@ from src.utils.cookie_jar import SessionCookieJar
 # Required keys để đảm bảo cookie hoạt động
 REQUIRED_COOKIE_KEYS = ["_MHYUUID", "_HYVUUID", "cookie_token_v2", "account_id_v2"]
 
+# The only cookies ever sent from the copied secret snapshot, in
+# canonical order (same set the Mimo client sends: six HoYoLAB core
+# cookies plus the two device uuids). Everything else in the copied
+# header -- analytics, login-platform state, the timestamp-bound
+# DEVICEFP trio -- stays in the secret store and never leaves it.
+COOKIE_WHITELIST = (
+    "ltoken_v2",
+    "ltmid_v2",
+    "ltuid_v2",
+    "cookie_token_v2",
+    "account_mid_v2",
+    "account_id_v2",
+    "_MHYUUID",
+    "_HYVUUID",
+)
+
 
 @dataclass(frozen=True)
 class Account:
@@ -57,6 +73,19 @@ class Account:
             raise ValueError(f"{name}: Missing required cookies: {missing}")
 
         return cls(name=name, cookie_str=cookie_str, cookies=MappingProxyType(cookies))
+
+    @property
+    def filtered_cookie_header(self) -> str:
+        """Whitelisted cookies only, canonical order, for requests.
+
+        Server-set cookies overlay this via the account jar in
+        request_json; the raw copied header is never sent as-is.
+        """
+        return "; ".join(
+            f"{name}={self.cookies[name]}"
+            for name in COOKIE_WHITELIST
+            if self.cookies.get(name)
+        )
 
     @property
     def mhy_uuid(self) -> str:

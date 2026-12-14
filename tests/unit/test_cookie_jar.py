@@ -8,10 +8,7 @@ import pytest
 from src.api.client import request_json, reset_semaphore
 from src.api.request_builder import build_rpc_headers
 from src.models.account import Account
-from src.utils.cookie_jar import (
-    SessionCookieJar,
-    strip_time_relative_snapshot_cookies,
-)
+from src.utils.cookie_jar import SessionCookieJar
 from tests.conftest import MockAsyncCM
 
 BBS = "https://bbs-api-os.hoyolab.com/community/misc/wapi/account/user_brief_info"
@@ -75,25 +72,43 @@ class TestSessionCookieJar:
         )
 
 
-class TestSnapshotStripping:
-    def test_devicefp_trio_dropped_others_kept(self):
-        raw = (
-            "ltoken_v2=t; DEVICEFP=fp; DEVICEFP_SEED_ID=seed; "
-            "DEVICEFP_SEED_TIME=1702242600669; mi18nLang=en-us"
+class TestWhitelistFiltering:
+    def test_only_eight_whitelisted_cookies_sent_canonical_order(self):
+        account = Account.from_cookie_string(
+            "ACC_1",
+            "_ga=GA1.1.123.456; mi18nLang=en-us; _HYVUUID=h; _MHYUUID=m; "
+            "DEVICEFP=fp; DEVICEFP_SEED_ID=s; "
+            "DEVICEFP_SEED_TIME=1702242600669; ltuid_v2=42; "
+            "HYV_LOGIN_PLATFORM_LIFECYCLE_ID={}; ltoken_v2=t; "
+            "account_id_v2=42; cookie_token_v2=c; ltmid_v2=mid; "
+            "account_mid_v2=amid; G_ENABLED_IDPS=google",
         )
-        stripped = strip_time_relative_snapshot_cookies(raw)
-        assert "DEVICEFP" not in stripped
-        assert "ltoken_v2=t" in stripped
-        assert "mi18nLang=en-us" in stripped
+        sent = account.filtered_cookie_header
+        names = [pair.split("=")[0] for pair in sent.split("; ")]
+        assert names == [
+            "ltoken_v2",
+            "ltmid_v2",
+            "ltuid_v2",
+            "cookie_token_v2",
+            "account_mid_v2",
+            "account_id_v2",
+            "_MHYUUID",
+            "_HYVUUID",
+        ]
+        assert "DEVICEFP" not in sent
+        assert "mi18nLang" not in sent
+        assert "_ga" not in sent
 
-    def test_builder_cookie_header_has_no_devicefp(self):
+    def test_builder_cookie_header_is_whitelisted(self):
         account = Account.from_cookie_string(
             "ACC_1",
             "cookie_token_v2=c; account_id_v2=1; _MHYUUID=m; _HYVUUID=h; "
-            "DEVICEFP=fp; DEVICEFP_SEED_ID=s; DEVICEFP_SEED_TIME=1702242600669",
+            "mi18nLang=en-us; DEVICEFP=fp; DEVICEFP_SEED_TIME=1702242600669",
         )
         headers = build_rpc_headers(account, "hoyolab", "{}", "Page")
+        assert headers["Cookie"] == account.filtered_cookie_header
         assert "DEVICEFP" not in headers["Cookie"]
+        assert "mi18nLang" not in headers["Cookie"]
         assert "cookie_token_v2=c" in headers["Cookie"]
 
 
