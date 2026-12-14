@@ -38,12 +38,16 @@ from src.config import (
 )
 from src.constants import IMPERSONATE_TARGET
 from src.models.results import HttpCallResult, ProviderResult
+from src.utils.cookie_jar import SessionCookieJar
 from src.utils.sanitize import sanitize_remote_text
 
 
 class HttpResponse(Protocol):
     status: int
     headers: Mapping[str, str]
+    # Every Set-Cookie header separately; a headers mapping would
+    # collapse/concatenate them, and the account jar needs each one.
+    set_cookies: list[str]
 
     async def json(self) -> Any: ...
 
@@ -168,6 +172,18 @@ def _retry_after(value: str | None, default: float) -> float:
         return default
 
 
+def _response_set_cookies(resp: HttpResponse) -> list[str]:
+    """Set-Cookie values from either transport, each header separate."""
+    raw = getattr(resp, "set_cookies", None)
+    if isinstance(raw, (list, tuple)):
+        return [value for value in raw if isinstance(value, str)]
+    getall = getattr(resp.headers, "getall", None)
+    if callable(getall):
+        values = getall("Set-Cookie", [])
+        return [value for value in values if isinstance(value, str)]
+    return []
+
+
 async def request_json(
     session: HttpSession,
     url: str,
@@ -178,6 +194,7 @@ async def request_json(
     max_attempts: int = MAX_ATTEMPTS,
     *,
     retry: bool = True,
+    cookie_jar: SessionCookieJar | None = None,
 ) -> HttpCallResult:
     """Pattern xử lý exception cho tất cả API calls với retry
 
@@ -190,6 +207,10 @@ async def request_json(
         method: HTTP method
         max_attempts: Total attempts, including the initial request
         retry: Enable retries for a safe read. Mutating GET callers pass False.
+        cookie_jar: The calling account's jar. Set-Cookie from every
+            response is absorbed and overlaid on the Cookie header of
+            the next attempt/request, like a browser. Per-account, so
+            cookies never cross accounts on the shared session.
 
     Returns:
         Dict với format {"success": bool, "data": ... hoặc "error": ..., "message": ...}
@@ -226,9 +247,20 @@ async def request_json(
                 ),
             )
 
+            if cookie_jar is not None:
+                attempt_headers = dict(headers)
+                for key in list(attempt_headers):
+                    if key.lower() == "cookie":
+                        attempt_headers[key] = cookie_jar.merge(
+                            attempt_headers[key], url
+                        )
+                kwargs["headers"] = attempt_headers
+
             await asyncio.sleep(random.uniform(0.1, 0.3))  # nosec B311
             async with _get_semaphore():
                 async with session.request(method, url, **kwargs) as resp:
+                    if cookie_jar is not None:
+                        cookie_jar.absorb(_response_set_cookies(resp), url)
                     # Retry cho rate limit (429) và server errors (5xx)
                     if resp.status in _RETRYABLE_STATUS_CODES:
                         default_delay = (
@@ -295,9 +327,16 @@ async def request_json(
 class _CurlResponse:
     """Adapt a curl_cffi response to the shape request_json consumes."""
 
-    def __init__(self, status: int, headers: Mapping[str, str], content: bytes):
+    def __init__(
+        self,
+        status: int,
+        headers: Mapping[str, str],
+        content: bytes,
+        set_cookies: list[str] | None = None,
+    ):
         self.status = status
         self.headers = headers
+        self.set_cookies = set_cookies or []
         self._content = content
 
     async def json(self) -> Any:
@@ -306,7 +345,8 @@ class _CurlResponse:
 
 class _CurlRequestContext:
     """One impersonated request; a fresh AsyncSession per call keeps
-    response cookies from ever crossing accounts (no shared jar)."""
+    response cookies from ever crossing accounts (no shared jar).
+    Set-Cookie values are handed to the calling account's own jar."""
 
     def __init__(self, method: str, url: str, kwargs: dict[str, Any]):
         self._method = method
@@ -340,7 +380,12 @@ class _CurlRequestContext:
             # Includes connection drops mid-response: callers treat this
             # as network/outcome-unknown and never blindly resubmit.
             raise ConnectionError(error.__class__.__name__) from error
-        return _CurlResponse(resp.status_code, dict(resp.headers.items()), resp.content)
+        return _CurlResponse(
+            resp.status_code,
+            dict(resp.headers.items()),
+            resp.content,
+            set_cookies=list(resp.headers.get_list("set-cookie")),
+        )
 
     async def __aexit__(
         self,

@@ -16,6 +16,7 @@ from src.config import (
 from src.constants import CHROME_VERSION, JSON_SEPARATORS, SEC_CH_UA
 from src.models.account import Account
 from src.models.game import Game, GameInfo
+from src.utils.cookie_jar import strip_time_relative_snapshot_cookies
 from src.utils.timekeeping import current_hour, rpc_weekday
 
 
@@ -84,7 +85,10 @@ def build_rpc_headers(
         **COMMON_HEADERS,
         **BROWSER_HEADERS,
         **ORIGINS[origin_key],
-        "Cookie": account.cookie_str,
+        # Copied snapshot minus timestamp-bound cookies (DEVICEFP
+        # trio); server-set cookies overlay this in request_json via
+        # the account's jar.
+        "Cookie": strip_time_relative_snapshot_cookies(account.cookie_str),
         "x-rpc-client_type": RPC_CLIENT_TYPE,
         "x-rpc-device_id": account.mhy_uuid,
         "x-rpc-hour": current_hour(),

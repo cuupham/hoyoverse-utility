@@ -103,7 +103,9 @@ async def check_cookie(
         ),
     )
 
-    result = await request_json(session, URLS["check_cookie"], headers)
+    result = await request_json(
+        session, URLS["check_cookie"], headers, cookie_jar=account.cookie_jar
+    )
 
     parsed = parse_provider_envelope(result)
     raw_email = parsed.data.get("email_mask")
@@ -147,7 +149,11 @@ async def get_checkin_info(
     params = {"lang": RPC_LANGUAGE, "act_id": game_info.act_id}
 
     result = await request_json(
-        session, game_info.checkin_info_url, headers, params=params
+        session,
+        game_info.checkin_info_url,
+        headers,
+        params=params,
+        cookie_jar=account.cookie_jar,
     )
 
     parsed = parse_provider_envelope(result)
@@ -207,6 +213,7 @@ async def do_checkin(
         params=build_sign_params(game),
         method="POST",
         retry=False,
+        cookie_jar=account.cookie_jar,
     )
 
     parsed = parse_provider_envelope(sign_result)

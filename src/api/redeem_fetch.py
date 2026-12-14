@@ -41,7 +41,13 @@ async def fetch_cdkeys(
     )
     params = {"game_id": game_info.game_id}
 
-    result = await request_json(session, URLS["fetch_cdkeys"], headers, params=params)
+    result = await request_json(
+        session,
+        URLS["fetch_cdkeys"],
+        headers,
+        params=params,
+        cookie_jar=account.cookie_jar,
+    )
 
     parsed = parse_provider_envelope(result)
     if not parsed.success:
@@ -153,7 +159,9 @@ async def fetch_all_uids(
         page_name=PAGE_NAME_HOME,
     )
 
-    result = await request_json(session, URLS["fetch_uid"], headers)
+    result = await request_json(
+        session, URLS["fetch_uid"], headers, cookie_jar=account.cookie_jar
+    )
 
     parsed = parse_provider_envelope(result)
     if not parsed.success:
