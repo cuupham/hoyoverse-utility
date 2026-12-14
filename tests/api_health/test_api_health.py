@@ -23,7 +23,6 @@ pytestmark = pytest.mark.live
 class TestCookieValidationEndpoint:
     """Kiểm tra endpoint: bbs-api-os.hoyolab.com/community/misc/wapi/account/user_brief_info"""
 
-    @pytest.mark.asyncio
     async def test_cookie_valid_returns_email_mask(self, live_session, live_account):
         """Cookie hợp lệ → retcode 0 + email_mask"""
         result = await check_cookie(live_session, live_account)
@@ -33,7 +32,6 @@ class TestCookieValidationEndpoint:
         assert "*" in result["email_mask"], "API should mask the email"
         assert result["error"] is None
 
-    @pytest.mark.asyncio
     async def test_multi_account_validation(self, live_session, live_accounts):
         """Tất cả accounts đều validate được"""
         for acc in live_accounts:
@@ -52,7 +50,6 @@ class TestCheckinInfoEndpoints:
     - sg-act-public-api.hoyolab.com/event/luna/zzz/os/info (ZZZ)
     """
 
-    @pytest.mark.asyncio
     @pytest.mark.parametrize("game", list(Game), ids=lambda g: g.value.code)
     async def test_checkin_info_responds(self, live_session, live_account, game):
         """Endpoint trả về JSON hợp lệ với is_sign và total_sign_day"""
@@ -76,7 +73,6 @@ class TestCDKeyFetchEndpoint:
     Endpoint này trả danh sách redeem codes công khai, không cần auth mạnh.
     """
 
-    @pytest.mark.asyncio
     @pytest.mark.parametrize("game", list(Game), ids=lambda g: g.value.code)
     async def test_cdkey_fetch_responds(self, live_session, live_account, game):
         """Endpoint trả list (có thể rỗng nếu không có codes)"""
@@ -100,7 +96,6 @@ class TestUIDFetchEndpoint:
     fetch_all_uids dùng 1 request trả mọi game role rồi map ngược về (Game, region_code).
     """
 
-    @pytest.mark.asyncio
     async def test_uid_fetch_responds_with_valid_format(
         self, live_session, live_account
     ):
@@ -123,7 +118,6 @@ class TestUIDFetchEndpoint:
 class TestEndpointResponseTime:
     """Kiểm tra response time - phát hiện degradation"""
 
-    @pytest.mark.asyncio
     async def test_cookie_check_under_10s(self, live_session, live_account):
         """Cookie validation phải respond trong 10s"""
         import time
@@ -135,7 +129,6 @@ class TestEndpointResponseTime:
         assert result["valid"] is True, f"Cookie invalid: {result.get('error')}"
         assert elapsed < 10, f"Cookie check quá chậm: {elapsed:.1f}s (limit 10s)"
 
-    @pytest.mark.asyncio
     async def test_cdkey_fetch_under_10s(self, live_session, live_account):
         """CDKey fetch phải respond trong 10s"""
         import time

@@ -9,10 +9,10 @@ The test suite is split by purpose:
   check-in info, CDKey fetch, UID fetch, and response shape. It does not submit
   a sign or redeem request.
 - `tests/auth/cookies.ps1.example` is the local cookie template. Copy it to
-  `tests/auth/.env.ps1`; the fixture reads that file only when `ACC_*`
+  `tests/auth/.env.ps1` / `tests/auth/.env.sh`; the fixture reads that file only when `ACC_*`
   environment variables are not already set.
 
-Do not commit `.env.ps1` or cookie values. `tests/support/accounts.py` owns local test/debug loading; `Account.from_cookie_string()` owns cookie validation. Loading is lazy, so default mocked tests do not read credentials. Invalid configured credentials fail explicitly instead of silently falling back to a different account.
+Do not commit `.env.ps1` / `.env.sh` or cookie values. `tests/support/accounts.py` owns local test/debug loading; `Account.from_cookie_string()` owns cookie validation. Loading is lazy, so default mocked tests do not read credentials. Invalid configured credentials fail explicitly instead of silently falling back to a different account.
 
 Install developer tools with `pip install -r requirements-dev.txt`. Runtime pins are inherited from the root runtime manifest. CI also runs Black, Ruff and strict source mypy on Python 3.11/3.13.
 
@@ -23,7 +23,7 @@ python -m pytest tests/unit/ tests/integration/
 ```
 
 Run read-only live checks with credentials loaded in the current PowerShell
-session or from `tests/auth/.env.ps1`:
+session or from `tests/auth/.env.ps1` / `tests/auth/.env.sh`:
 
 ```powershell
 python -m pytest tests/api_health/ -m live -v

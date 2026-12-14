@@ -26,7 +26,6 @@ class TestApiClient:
         yield
         reset_semaphore()
 
-    @pytest.mark.asyncio
     async def test_request_json_retry_on_timeout(self, mock_session):
         """Test cơ chế retry khi gặp timeout - lần 1 timeout, lần 2 thành công"""
         mock_resp_200 = MagicMock()
@@ -35,18 +34,19 @@ class TestApiClient:
 
         mock_session.request = MagicMock()
         mock_session.request.side_effect = [
-            MockAsyncCM(side_effect=asyncio.TimeoutError()),
+            MockAsyncCM(side_effect=TimeoutError()),
             MockAsyncCM(return_value=mock_resp_200),
         ]
 
-        with patch("src.api.client.asyncio.sleep"):
-            with patch("src.api.client._get_semaphore"):
-                result = await request_json(
-                    mock_session, "http://test.com", {}, max_attempts=2
-                )
-                assert result["success"] is True
+        with (
+            patch("src.api.client.asyncio.sleep"),
+            patch("src.api.client._get_semaphore"),
+        ):
+            result = await request_json(
+                mock_session, "http://test.com", {}, max_attempts=2
+            )
+            assert result["success"] is True
 
-    @pytest.mark.asyncio
     async def test_request_json_retry_on_5xx(self, mock_session):
         """Test retry cho HTTP 5xx server errors"""
         mock_resp_502 = MagicMock()
@@ -62,14 +62,15 @@ class TestApiClient:
             MockAsyncCM(return_value=mock_resp_200),
         ]
 
-        with patch("src.api.client.asyncio.sleep"):
-            with patch("src.api.client._get_semaphore"):
-                result = await request_json(
-                    mock_session, "http://test.com", {}, max_attempts=2
-                )
-                assert result["success"] is True
+        with (
+            patch("src.api.client.asyncio.sleep"),
+            patch("src.api.client._get_semaphore"),
+        ):
+            result = await request_json(
+                mock_session, "http://test.com", {}, max_attempts=2
+            )
+            assert result["success"] is True
 
-    @pytest.mark.asyncio
     async def test_session_isolation(self):
         """Impersonating session: chrome target, no shared cookie jar.
 
@@ -114,7 +115,6 @@ class TestRequestJsonFailures:
         yield
         reset_semaphore()
 
-    @pytest.mark.asyncio
     async def test_rate_limit_429_retry(self, mock_session):
         mock_resp_429 = MagicMock(status=429)
         mock_resp_200 = MagicMock(status=200)
@@ -134,7 +134,6 @@ class TestRequestJsonFailures:
             result = await request_json(mock_session, "http://test.com", {})
             assert result["success"] is True
 
-    @pytest.mark.asyncio
     async def test_connection_error_retry_exhausted(self, mock_session):
         """ClientConnectionError → retry → fail"""
         mock_session.request = MagicMock(
@@ -150,7 +149,6 @@ class TestRequestJsonFailures:
             assert result["success"] is False
             assert result["error"] == "network"
 
-    @pytest.mark.asyncio
     async def test_content_type_error_no_retry(self, mock_session):
         """ContentTypeError → immediate fail, no retry"""
         mock_session.request = MagicMock(
@@ -168,7 +166,6 @@ class TestRequestJsonFailures:
             assert result["success"] is False
             assert result["error"] == "invalid_json"
 
-    @pytest.mark.asyncio
     async def test_generic_exception_sanitized(self, mock_session):
         """Unknown exception → sanitize message"""
         mock_session.request = MagicMock(
@@ -182,7 +179,6 @@ class TestRequestJsonFailures:
             assert result["success"] is False
             assert result["error"] == "unknown"
 
-    @pytest.mark.asyncio
     async def test_all_5xx_retries_exhausted(self, mock_session):
         """Tất cả retries đều 502 → fail"""
         mock_502 = MagicMock(status=502)
@@ -199,7 +195,6 @@ class TestRequestJsonFailures:
             assert result["success"] is False
             assert "502" in result["message"]
 
-    @pytest.mark.asyncio
     async def test_post_with_json_data(self, mock_session):
         """POST method với json_data"""
         mock_resp = MagicMock(status=200)
@@ -234,7 +229,6 @@ class TestSemaphore:
 
     async def test_lazy_init(self):
         """_get_semaphore() lazy init tạo Semaphore khi chưa có"""
-        import asyncio
 
         sem = _get_semaphore()
         assert isinstance(sem, asyncio.Semaphore)
@@ -245,7 +239,6 @@ class TestSemaphore:
         sem2 = _get_semaphore()
         assert sem1 is sem2
 
-    @pytest.mark.asyncio
     async def test_request_json_with_params(self, mock_session):
         """Verify params kwarg gets passed through"""
         mock_resp = MagicMock(status=200)
@@ -265,11 +258,10 @@ class TestSemaphore:
             call_kwargs = mock_session.request.call_args[1]
             assert call_kwargs["params"] == {"key": "val"}
 
-    @pytest.mark.asyncio
     async def test_timeout_all_retries_exhausted(self, mock_session):
         """Tất cả retries timeout → max_attempts error"""
         mock_session.request = MagicMock(
-            side_effect=[MockAsyncCM(side_effect=asyncio.TimeoutError())] * 2
+            side_effect=[MockAsyncCM(side_effect=TimeoutError())] * 2
         )
         with (
             patch("src.api.client.asyncio.sleep"),

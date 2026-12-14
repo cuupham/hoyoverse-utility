@@ -119,7 +119,6 @@ class TestRequestJsonJar:
         yield
         reset_semaphore()
 
-    @pytest.mark.asyncio
     async def test_set_cookie_absorbed_and_sent_on_retry(self, mock_session):
         resp_502 = MagicMock(status=502, headers={})
         resp_502.set_cookies = ["acw_tc=waf-1; Path=/; Max-Age=3600"]
@@ -148,7 +147,6 @@ class TestRequestJsonJar:
         assert "acw_tc=waf-1" in second_cookie
         assert "ltoken_v2=t" in second_cookie
 
-    @pytest.mark.asyncio
     async def test_jars_do_not_cross_accounts(self, mock_accounts):
         acc1, acc2 = mock_accounts
         acc1.cookie_jar.absorb(["acw_tc=only-acc1; Path=/; Max-Age=3600"], BBS)

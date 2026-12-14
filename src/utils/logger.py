@@ -10,19 +10,6 @@ from typing import TYPE_CHECKING, TextIO
 _LOGGER_NAME = "hoyolab"
 
 
-# ==================== TRACE ID FILTER ====================
-class TraceIdFilter(logging.Filter):
-    """Filter thêm trace_id vào mỗi log record"""
-
-    def __init__(self, trace_id: str):
-        super().__init__()
-        self.trace_id = trace_id
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        record.trace_id = self.trace_id
-        return True
-
-
 class CiFormatter(logging.Formatter):
     """GitHub already timestamps each line; errors become workflow annotations."""
 
@@ -74,7 +61,7 @@ class ExecutionContext:
         return cls._instance
 
     def _setup_logging(self) -> None:
-        """Setup named logger với trace_id filter và force flush.
+        """Setup named logger với force flush.
 
         Dùng named logger 'hoyolab' thay vì root logger để:
         - Tránh conflict với third-party libraries
@@ -91,7 +78,6 @@ class ExecutionContext:
         named_logger.setLevel(log_level)
         named_logger.handlers.clear()
         named_logger.addHandler(handler)
-        named_logger.addFilter(TraceIdFilter(self.trace_id))
         # Prevent propagation to root logger (avoid duplicate logs)
         named_logger.propagate = False
 
@@ -111,11 +97,6 @@ logger = logging.getLogger(_LOGGER_NAME)
 
 
 # ==================== LOG FUNCTIONS ====================
-def log_info(account: str, message: str) -> None:
-    """Log level INFO với prefix account"""
-    logger.info(f"[{account}] {message}")
-
-
 def log_error(account: str, message: str) -> None:
     """Log level ERROR với prefix account"""
     logger.error(f"[{account}] {message}")

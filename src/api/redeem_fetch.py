@@ -56,20 +56,10 @@ async def fetch_cdkeys(
         )
     modules = parsed.data.get("modules")
     if not isinstance(modules, list):
-        return ProviderResult(
-            [],
-            error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-            retcode=0,
-            error_kind="invalid_response",
-        )
+        return ProviderResult.invalid([], SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"])
 
     def invalid() -> ProviderResult[list[str]]:
-        return ProviderResult(
-            [],
-            error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-            retcode=0,
-            error_kind="invalid_response",
-        )
+        return ProviderResult.invalid([], SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"])
 
     def epoch(value: object) -> int | None:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -173,19 +163,12 @@ async def fetch_all_uids(
         )
     roles = parsed.data.get("list")
     if not isinstance(roles, list):
-        return ProviderResult(
-            uids,
-            error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-            retcode=0,
-            error_kind="invalid_response",
-        )
+        return ProviderResult.invalid(uids, SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"])
     for role in roles:
         if not isinstance(role, dict) or not isinstance(role.get("game_biz"), str):
-            return ProviderResult(
+            return ProviderResult.invalid(
                 {game: {} for game in Game},
-                error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-                retcode=0,
-                error_kind="invalid_response",
+                SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
             )
         game = GAME_BY_BIZ.get(role["game_biz"])
         if game is None:
@@ -198,11 +181,9 @@ async def fetch_all_uids(
             or not isinstance(uid, str)
             or not (uid.isascii() and uid.isdigit())
         ):
-            return ProviderResult(
+            return ProviderResult.invalid(
                 {game: {} for game in Game},
-                error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
-                retcode=0,
-                error_kind="invalid_response",
+                SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"],
             )
         region_code = REGION_CODE_BY_VALUE.get((game, region))
         if region_code and uid:

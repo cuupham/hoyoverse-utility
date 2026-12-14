@@ -35,8 +35,10 @@ class TestRedeemStateCache:
 
     def test_explicit_save_step_is_the_only_saver(self):
         lines = _lines()
-        assert "uses: actions/cache/restore@v5" in lines
-        assert "uses: actions/cache/save@v5" in lines
+        # Version is Dependabot's business; the split restore/save
+        # shape is the contract.
+        assert any(line.startswith("uses: actions/cache/restore@") for line in lines)
+        assert any(line.startswith("uses: actions/cache/save@") for line in lines)
         # The combined action would also save post-job under the same
         # per-run key, racing the explicit save step.
         assert not any(line.startswith("uses: actions/cache@") for line in lines)

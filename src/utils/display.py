@@ -10,7 +10,12 @@ from src.config import (
     VERDICT_OK,
 )
 from src.models.game import Game
-from src.models.results import CheckinResult, CheckinResults, RedeemResult
+from src.models.results import (
+    CheckinResult,
+    CheckinResults,
+    RedeemResult,
+    redeem_status,
+)
 from src.utils.logger import log_error, log_print
 from src.utils.sanitize import mask_sensitive, redact_sensitive
 
@@ -132,13 +137,14 @@ def display_uids(account_uids: dict[str, dict[Game, dict[str, str]]]) -> None:
 
 def _short_redeem_status(res: RedeemResult, codes: list[str] | None = None) -> str:
     """Rút gọn status redeem cho table display."""
-    if res.get("skipped_already_redeemed"):
+    status = redeem_status(res)
+    if status == "skipped_already_redeemed":
         return SYSTEM_MESSAGES["REDEEM_SKIPPED_REDEEMED"]
-    if res.get("skipped_known_failure"):
+    if status == "skipped_known_failure":
         return SYSTEM_MESSAGES["REDEEM_SKIPPED_KNOWN"]
-    if res.get("success"):
+    if status == "success":
         return SYSTEM_MESSAGES["REDEEM_SUCCESS"]
-    if res.get("outcome_unknown"):
+    if status == "unknown":
         return SYSTEM_MESSAGES["REDEEM_OUTCOME_UNKNOWN"]
     retcode = res.get("retcode")
     prefix = f"[{retcode}] " if retcode is not None else ""

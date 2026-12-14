@@ -20,7 +20,7 @@ If this saves you time, a ⭐ star helps others find it.
 - **Multi-account native** — add `ACC_1` … `ACC_4` secrets and you're done; no config files to edit
 - **All 3 games, including Zenless Zone Zero** — some older helpers never added ZZZ
 - **Fork-and-forget** — zero local runtime; GitHub Actions runs it daily
-- **Tested** — unit + integration suite with a CI coverage gate on every push
+- **Tested** — unit + integration suite with a CI coverage gate on pushes to `main` and pull requests touching code, tests or workflows
 
 The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed from GitHub, leaving fewer maintained options — this project aims to fill that gap with a modern, tested codebase.
 
@@ -224,8 +224,9 @@ hoyoverse-utility/
 │   └── ci.yml                 # CI: format, lint, types, tests + coverage gate
 ├── src/
 │   ├── main.py                # Entry point / orchestration
-│   ├── config.py              # Central config
-│   ├── constants.py           # Shared constants
+│   ├── config.py              # Operational settings, messages, provider codes
+│   ├── constants.py           # Browser fingerprint profile
+│   ├── games.json             # Game registry (metadata, endpoints, regions)
 │   ├── api/
 │   │   ├── client.py          # JSON transport + provider-envelope parsing
 │   │   ├── request_builder.py # Browser/RPC headers and game-specific requests
@@ -235,7 +236,10 @@ hoyoverse-utility/
 │   ├── models/                # Immutable metadata and results.py contracts
 │   └── utils/                 # summary/display helpers, environment, timekeeping, logging
 ├── tests/                     # Unit + integration + API-health suites
+├── scripts/                   # CI verification helpers
 ├── requirements/              # SPEC & architecture docs
+├── requirements.txt           # Pinned runtime dependencies
+├── requirements-dev.txt       # Pinned dev/test dependencies
 └── pytest.ini
 ```
 

@@ -6,7 +6,7 @@ import argparse
 import asyncio
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from src.api.checkin import check_cookie, run_checkin_for_account
 from src.api.client import HttpSession, create_session
@@ -19,6 +19,7 @@ from src.config import (
 from src.models.account import Account
 from src.models.game import Game
 from src.models.results import (
+    RUN_MODES,
     AccountValidationResult,
     CheckinResult,
     CheckinResults,
@@ -26,6 +27,8 @@ from src.models.results import (
     RedeemResult,
     RedemptionData,
     RedemptionResults,
+    RunMode,
+    iter_redeem_results,
 )
 from src.utils.environment import (
     account_sort_key,
@@ -58,14 +61,12 @@ async def validate_accounts(
     results = await asyncio.gather(*tasks)
 
     valid_accounts = []
-    verified = 0
     errors = []
     email_masks: dict[str, str | None] = {}
-    for acc, result in zip(accounts, results):
+    for acc, result in zip(accounts, results, strict=True):
         email_masks[acc.name] = result.get("email_mask")
         if result["valid"]:
             valid_accounts.append(acc)
-            verified += 1
         else:
             error_text = result["error"] or SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"]
             if result.get("status") == "invalid_credentials":
@@ -100,7 +101,7 @@ async def run_checkin(
     """Chạy check-in cho tất cả accounts song song."""
     tasks = [run_checkin_for_account(session, acc) for acc in accounts]
     results = await asyncio.gather(*tasks)
-    return {acc.name: res for acc, res in zip(accounts, results)}
+    return {acc.name: res for acc, res in zip(accounts, results, strict=True)}
 
 
 async def _fetch_cdkeys_with_fallback(
@@ -127,7 +128,7 @@ async def _fetch_cdkeys_with_fallback(
         return result
 
     results = await asyncio.gather(*(fetch_game(game) for game in Game))
-    return dict(zip(Game, results))
+    return dict(zip(Game, results, strict=True))
 
 
 async def fetch_redemption_data(
@@ -152,7 +153,7 @@ async def fetch_redemption_data(
         if not result.success
     ]
     account_uids = {}
-    for account, result in zip(accounts, uids_results):
+    for account, result in zip(accounts, uids_results, strict=True):
         if result.success:
             account_uids[account.name] = result.data
         else:
@@ -204,7 +205,7 @@ async def run_redeem_for_all(
             for acc in eligible
         )
     )
-    return {acc.name: res for acc, res in zip(eligible, results)}
+    return {acc.name: res for acc, res in zip(eligible, results, strict=True)}
 
 
 def _describe(result: CheckinResult | RedeemResult) -> str:
@@ -228,7 +229,7 @@ def _redeem_failures(redeem_results: RedemptionResults) -> list[str]:
     Known stable rejections (``-2017`` already used, ``-2011`` rank
     requirement) are *not* failures: the provider has given a definite
     answer for that account/game/region, and re-running changes nothing.
-    They stay visible in the log table, the job summary and the run
+    They stay visible in the job summary and the run
     result JSON, and skipped ones are counted there — they just do not
     turn the run red. Everything else is fatal: unconfirmed outcomes,
     transport/schema errors, dead credentials (``-100``), other provider
@@ -236,23 +237,20 @@ def _redeem_failures(redeem_results: RedemptionResults) -> list[str]:
     rejections with no retcode at all (unclassifiable, fail closed).
     """
     failures = []
-    for account, games in redeem_results.items():
-        for game, regions in games.items():
-            for region, codes in regions.items():
-                for code, result in codes.items():
-                    if (
-                        result["success"]
-                        or result.get("skipped_known_failure")
-                        or result.get("skipped_already_redeemed")
-                    ):
-                        continue
-                    if result.get("retcode") in KNOWN_NON_FATAL_REDEEM_RETCODES:
-                        continue
-                    failures.append(
-                        f"{account} · {game.value.name} · {region} · "
-                        f"{mask_sensitive(code)} · "
-                        f"{redact_sensitive(_describe(result), [code])}"
-                    )
+    for account, game, region, code, result in iter_redeem_results(redeem_results):
+        if (
+            result["success"]
+            or result.get("skipped_known_failure")
+            or result.get("skipped_already_redeemed")
+        ):
+            continue
+        if result.get("retcode") in KNOWN_NON_FATAL_REDEEM_RETCODES:
+            continue
+        failures.append(
+            f"{account} · {game.value.name} · {region} · "
+            f"{mask_sensitive(code)} · "
+            f"{redact_sensitive(_describe(result), [code])}"
+        )
     return failures
 
 
@@ -271,7 +269,7 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--mode",
-        choices=["full", "redeem-only", "checkin-only"],
+        choices=list(RUN_MODES),
         default="full",
         help="full (default): check-in + redeem; redeem-only: validate "
         "cookies, fetch codes/UIDs and redeem new codes without check-in; "
@@ -298,7 +296,7 @@ def _write_early_run_result(
     *,
     validation_masks: dict[str, str | None] | None = None,
     valid_names: set[str] | None = None,
-    mode: str = "full",
+    mode: RunMode = "full",
 ) -> None:
     """Best-effort result file (and job summary) for a run that exits
     before the main flow finishes.
@@ -308,7 +306,7 @@ def _write_early_run_result(
     ``results/*.json`` with the right ``exit_code``, so the CI artifact
     is never silently empty. Writing never changes the exit code.
     """
-    finished_at = datetime.now(timezone.utc)
+    finished_at = datetime.now(UTC)
     run_id, trigger, commit = _run_context()
     masks = validation_masks or {}
     names = valid_names or set()
@@ -347,8 +345,10 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     fetches codes/UIDs, never redeems and never touches the remembered
     redeem-outcome state.
     """
-    mode = getattr(cli_args, "mode", "full") if cli_args is not None else "full"
-    started_at = datetime.now(timezone.utc)
+    mode: RunMode = (
+        getattr(cli_args, "mode", "full") if cli_args is not None else "full"
+    )
+    started_at = datetime.now(UTC)
     ctx.reset_timer()
 
     # Bước 1: Đọc accounts (env mặc định; --accounts-from / ACCOUNTS_SOURCE đổi nguồn)
@@ -466,7 +466,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         known_failures.save()
 
     exit_code = 1 if failures else 0
-    finished_at = datetime.now(timezone.utc)
+    finished_at = datetime.now(UTC)
     run_id, trigger, commit = _run_context()
     result_data = build_run_result(
         run_id=run_id,

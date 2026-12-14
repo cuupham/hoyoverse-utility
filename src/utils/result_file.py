@@ -5,7 +5,7 @@ One JSON file per run, ``results/<started-at-UTC>[-run<id>].json``
 (overridable with ``RESULTS_DIR``). The ``-run<id>`` suffix (or the
 run's trace id for local runs without a CI run id) keeps two runs
 started in the same second from overwriting each other. Markdown
-summaries and log tables are views rendered from this data, not the
+summaries are views rendered from this data, not the
 data itself.
 
 Safety: the file contains only account *names*, masked emails and
@@ -21,12 +21,20 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from src.models.game import Game
-from src.models.results import CheckinResults, RedeemResult, RedemptionResults
+from src.models.results import (
+    CheckinResults,
+    RedemptionResults,
+    RunMode,
+    iter_redeem_results,
+    redeem_status,
+)
+from src.utils.sanitize import mask_sensitive
+from src.utils.timekeeping import format_iso_utc, parse_iso_utc
 
 SCHEMA_VERSION = 1
 RESULTS_DIR_ENV = "RESULTS_DIR"
@@ -45,7 +53,7 @@ def result_filename(
     """File name for a run. The run-id (CI) or trace-id (local) suffix
     keeps two runs started in the same second from overwriting each
     other; without either, the name is just the start time."""
-    base = started_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
+    base = started_at.astimezone(UTC).strftime("%Y-%m-%dT%H-%M-%SZ")
     if isinstance(run_id, int):
         return f"{base}-run{run_id}.json"
     if trace_id:
@@ -53,23 +61,8 @@ def result_filename(
     return f"{base}.json"
 
 
-def _redeem_status(result: RedeemResult) -> str:
-    if result.get("skipped_already_redeemed"):
-        return "skipped_already_redeemed"
-    if result.get("skipped_known_failure"):
-        return "skipped_known_failure"
-    if result.get("success"):
-        return "success"
-    if result.get("outcome_unknown"):
-        return "unknown"
-    return "failed"
-
-
 def _mask_uid(uid: str | None) -> str | None:
-    """Strongly mask a game UID: only the last three characters stay."""
-    if not uid:
-        return None
-    return "***" + uid[-3:]
+    return mask_sensitive(uid) if uid else None
 
 
 def _redact(text: str, sensitive: list[str]) -> str:
@@ -94,7 +87,7 @@ def build_run_result(
     account_uids: dict[str, dict[Game, dict[str, str]]],
     failures: list[str],
     exit_code: int,
-    mode: str = "full",
+    mode: RunMode = "full",
     batch_offline_at: dict[Game, int | None] | None = None,
     skipped_inactive: dict[Game, int] | None = None,
 ) -> dict[str, Any]:
@@ -132,7 +125,7 @@ def build_run_result(
             "game_name": game.value.name,
             "region": region,
             "uid": _mask_uid(account_uids.get(account, {}).get(game, {}).get(region)),
-            "status": _redeem_status(result),
+            "status": redeem_status(result),
             "success": bool(result.get("success")),
             "retcode": result.get("retcode"),
             "error_kind": result.get("error_kind"),
@@ -141,21 +134,14 @@ def build_run_result(
             "skipped_already_redeemed": bool(result.get("skipped_already_redeemed")),
             "message": _redact(result.get("message", ""), sensitive),
         }
-        for account, games in redeem_results.items()
-        for game, regions in games.items()
-        for region, codes in regions.items()
-        for code, result in codes.items()
+        for account, game, region, code, result in iter_redeem_results(redeem_results)
     ]
     return {
         "schema_version": SCHEMA_VERSION,
         "run": {
             "run_id": run_id,
-            "started_at": started_at.astimezone(timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"
-            ),
-            "finished_at": finished_at.astimezone(timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"
-            ),
+            "started_at": format_iso_utc(started_at),
+            "finished_at": format_iso_utc(finished_at),
             "duration_seconds": round((finished_at - started_at).total_seconds(), 1),
             "trace_id": trace_id,
             "trigger": trigger,
@@ -182,9 +168,7 @@ def build_run_result(
                 "game_name": game.value.name,
                 "offline_at": offline,
                 "offline_at_utc": (
-                    datetime.fromtimestamp(offline, tz=timezone.utc).strftime(
-                        "%Y-%m-%dT%H:%M:%SZ"
-                    )
+                    format_iso_utc(datetime.fromtimestamp(offline, tz=UTC))
                     if offline is not None
                     else None
                 ),
@@ -228,16 +212,14 @@ def write_run_result(
     run_id = run.get("run_id") if isinstance(run, dict) else None
     trace_id = run.get("trace_id") if isinstance(run, dict) else None
     try:
-        started_dt = datetime.strptime(started_at, "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=timezone.utc
-        )
+        started_dt = parse_iso_utc(started_at)
         filename = result_filename(
             started_dt,
             run_id=run_id if isinstance(run_id, int) else None,
             trace_id=trace_id if isinstance(trace_id, str) else None,
         )
     except (TypeError, ValueError):
-        filename = result_filename(datetime.now(timezone.utc))
+        filename = result_filename(datetime.now(UTC))
     directory = directory or resolve_results_dir()
     path = directory / filename
     try:

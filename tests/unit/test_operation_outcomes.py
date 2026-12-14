@@ -162,7 +162,7 @@ def test_browser_profile_locked_to_tls_target():
     from src.constants import CHROME_VERSION, IMPERSONATE_TARGET
 
     headers = generate_browser_headers()
-    assert IMPERSONATE_TARGET == f"chrome{CHROME_VERSION}"
+    assert f"chrome{CHROME_VERSION}" == IMPERSONATE_TARGET
     assert f"Chrome/{CHROME_VERSION}." in headers["user-agent"]
 
 

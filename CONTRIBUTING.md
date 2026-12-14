@@ -6,7 +6,7 @@ Thanks for your interest in improving **hoyoverse-utility**! This guide is delib
 
 This tool automates ToS-gray-area game actions. Contributions are welcome for:
 
-- 🌍 New game **region** support (`REGIONS` mapping in `src/models/game.py`)
+- 🌍 New game **region** support (region map in `src/games.json`, the game registry)
 - 📖 Documentation improvements & translations
 - 🐛 Bug fixes (especially after HoYoLAB API changes)
 - ♻️ Refactors that reduce detection surface or improve reliability
@@ -20,6 +20,7 @@ Full instructions live in the [README](README.md#local-development) — they mus
 ```bash
 python -m venv .venv
 .\.venv\Scripts\activate        # Windows
+# source .venv/bin/activate     # Linux/Mac
 pip install -r requirements-dev.txt
 ```
 
@@ -29,9 +30,9 @@ Live API-health tests additionally need real cookies — set `ACC_1` in your env
 
 ## Code style
 
-- Format with **black** (`pip install black; black src tests`)
+- Format with **black** from the pinned dev requirements (`black src tests scripts`)
 - Runtime code must pass strict source typechecking; keep required TypedDict fields compatible with Python 3.11.
-- Keep modules small and focused. Game metadata belongs in `src/models/game.py`, shared results in `src/models/results.py`, request construction in `src/api/request_builder.py`, and settings/messages in `src/config.py`.
+- Keep modules small and focused. Game metadata belongs in `src/games.json` (validated by `src/models/game.py`), shared results in `src/models/results.py`, request construction in `src/api/request_builder.py`, and settings/messages in `src/config.py`.
 - Runtime dependency pins belong only in `requirements.txt`; `requirements-dev.txt` references that file.
 - Keep provider wire keys and ACC_* names stable; internal names use snake_case. Tests should describe the behavior they assert, not coverage targets or historical audit labels.
 

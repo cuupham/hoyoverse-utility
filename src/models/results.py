@@ -24,6 +24,8 @@ CheckinStatus = Literal[
     "claimed", "already_claimed", "no_character", "challenge", "failed"
 ]
 CookieStatus = Literal["valid", "invalid_credentials", "check_failed"]
+RunMode = Literal["full", "redeem-only", "checkin-only"]
+RUN_MODES: tuple[RunMode, ...] = ("full", "redeem-only", "checkin-only")
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,11 @@ class ProviderResult(Generic[T]):
     @property
     def success(self) -> bool:
         return self.error is None
+
+    @classmethod
+    def invalid(cls, data: T, message: str) -> ProviderResult[T]:
+        """Provider payload did not match the expected shape."""
+        return cls(data, error=message, retcode=0, error_kind="invalid_response")
 
 
 @dataclass(frozen=True)
@@ -133,3 +140,44 @@ class RedeemResult(_ActionRequired, total=False):
 
 CheckinResults = dict[str, dict[Game, CheckinResult]]
 RedemptionResults = dict[str, dict[Game, dict[str, dict[str, RedeemResult]]]]
+
+
+RedeemStatus = Literal[
+    "skipped_already_redeemed",
+    "skipped_known_failure",
+    "success",
+    "unknown",
+    "failed",
+]
+
+
+def redeem_status(result: RedeemResult) -> RedeemStatus:
+    """One classification rule for every redeem renderer.
+
+    Priority is fixed: skipped (already redeemed, then known failure)
+    beats success, which beats outcome-unknown, which beats failed.
+    Renderers map this status to their own label; they must not
+    re-derive the priority.
+    """
+    if result.get("skipped_already_redeemed"):
+        return "skipped_already_redeemed"
+    if result.get("skipped_known_failure"):
+        return "skipped_known_failure"
+    if result.get("success"):
+        return "success"
+    if result.get("outcome_unknown"):
+        return "unknown"
+    return "failed"
+
+
+def iter_redeem_results(
+    redeem_results: RedemptionResults,
+) -> list[tuple[str, Game, str, str, RedeemResult]]:
+    """Flatten account -> game -> region -> code -> result, in order."""
+    return [
+        (account, game, region, code, result)
+        for account, games in redeem_results.items()
+        for game, regions in games.items()
+        for region, codes in regions.items()
+        for code, result in codes.items()
+    ]

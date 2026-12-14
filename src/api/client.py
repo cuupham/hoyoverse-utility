@@ -17,11 +17,12 @@ import asyncio
 import json
 import random  # nosec B311 - used for request pacing, not cryptography
 import sys
+from collections.abc import Mapping
 from contextlib import AbstractAsyncContextManager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from types import TracebackType
-from typing import Any, Mapping, Protocol
+from typing import Any, Protocol, Self, cast
 
 import aiohttp
 
@@ -45,23 +46,53 @@ from src.utils.sanitize import sanitize_remote_text
 class HttpResponse(Protocol):
     status: int
     headers: Mapping[str, str]
-    # Every Set-Cookie header separately; a headers mapping would
-    # collapse/concatenate them, and the account jar needs each one.
-    set_cookies: list[str]
 
     async def json(self) -> Any: ...
 
 
 class HttpSession(Protocol):
-    """Session shape request_json needs; aiohttp and curl wrappers fit."""
+    """Session shape request_json needs; aiohttp and curl wrappers fit.
+
+    ``set_cookies`` is only on the curl wrapper's response; the aiohttp
+    fallback exposes Set-Cookie through ``headers.getall`` instead, which
+    _response_set_cookies handles. The protocol therefore does not
+    promise set_cookies on every response.
+    """
 
     def request(
         self, method: str, url: str, **kwargs: Any
     ) -> AbstractAsyncContextManager[HttpResponse]: ...
 
 
+class ManagedHttpSession(HttpSession, Protocol):
+    """A session the caller owns: async context manager plus close.
+
+    Two real implementations: _CurlSession and aiohttp.ClientSession.
+    """
+
+    async def __aenter__(self) -> Self: ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+    async def close(self) -> None: ...
+
+
 # HTTP status codes that should trigger retry (transient server errors)
-_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+_HTTP_TOO_MANY_REQUESTS = 429
+_RETRYABLE_STATUS_CODES = {_HTTP_TOO_MANY_REQUESTS, 500, 502, 503, 504}
+
+# Request pacing: small random jitter before every attempt and an
+# exponential backoff base between retries. Tuning values, not measured
+# provider limits; the provider-advised Retry-After always wins.
+_JITTER_MIN_SECONDS = 0.1
+_JITTER_MAX_SECONDS = 0.3
+_BACKOFF_BASE_SECONDS = 2
+_ERROR_MESSAGE_MAX_CHARS = 100
 
 # Lazy semaphore - tạo khi cần, gắn đúng event loop
 _SEMAPHORE: asyncio.Semaphore | None = None
@@ -113,8 +144,8 @@ def _sanitize_error_message(error: Exception) -> str:
             return SYSTEM_MESSAGES["ERR_UNKNOWN_SECURE"]
 
     # Truncate long error messages
-    if len(error_str) > 100:
-        return error_str[:100] + "..."
+    if len(error_str) > _ERROR_MESSAGE_MAX_CHARS:
+        return error_str[:_ERROR_MESSAGE_MAX_CHARS] + "..."
 
     return error_str
 
@@ -167,7 +198,7 @@ def _retry_after(value: str | None, default: float) -> float:
         if value.isascii() and value.isdigit():
             return float(value)
         date = parsedate_to_datetime(value)
-        return max(0.0, (date - datetime.now(timezone.utc)).total_seconds())
+        return max(0.0, (date - datetime.now(UTC)).total_seconds())
     except (TypeError, ValueError, OverflowError):
         return default
 
@@ -235,7 +266,7 @@ async def request_json(
         "message": SYSTEM_MESSAGES["REQUEST_FAILED"],
     }
     for attempt in range(attempts):
-        delay = 2**attempt
+        delay = _BACKOFF_BASE_SECONDS**attempt
         try:
             # Keep the existing per-attempt timeout floor and configured limit.
             remaining_attempts = attempts - attempt
@@ -256,43 +287,46 @@ async def request_json(
                         )
                 kwargs["headers"] = attempt_headers
 
-            await asyncio.sleep(random.uniform(0.1, 0.3))  # nosec B311
-            async with _get_semaphore():
-                async with session.request(method, url, **kwargs) as resp:
-                    if cookie_jar is not None:
-                        cookie_jar.absorb(_response_set_cookies(resp), url)
-                    # Retry cho rate limit (429) và server errors (5xx)
-                    if resp.status in _RETRYABLE_STATUS_CODES:
-                        default_delay = (
-                            RATE_LIMIT_DELAY_SECONDS if resp.status == 429 else delay
-                        )
-                        delay = _retry_after(
-                            resp.headers.get("Retry-After")
-                            or resp.headers.get("retry-after"),
-                            default_delay,
-                        )
-                        last_error = f"HTTP {resp.status} after {attempt + 1} attempts"
-                        failure = {
-                            "success": False,
-                            "error": "http_error",
-                            "message": last_error,
-                            "status": resp.status,
-                        }
-                        if resp.status == 429:
-                            # Surface the provider-advised cooldown so
-                            # callers (redeem) can honour it without
-                            # replaying the rejected request.
-                            failure["retry_after"] = delay
-                    elif not 200 <= resp.status < 300:
-                        return {
-                            "success": False,
-                            "error": "http_error",
-                            "message": f"HTTP {resp.status}",
-                            "status": resp.status,
-                        }
-                    else:
-                        data = await resp.json()
-                        return {"success": True, "data": data, "status": resp.status}
+            await asyncio.sleep(
+                random.uniform(_JITTER_MIN_SECONDS, _JITTER_MAX_SECONDS)  # nosec B311
+            )
+            async with _get_semaphore(), session.request(method, url, **kwargs) as resp:
+                if cookie_jar is not None:
+                    cookie_jar.absorb(_response_set_cookies(resp), url)
+                # Retry cho rate limit (429) và server errors (5xx)
+                if resp.status in _RETRYABLE_STATUS_CODES:
+                    default_delay = (
+                        RATE_LIMIT_DELAY_SECONDS
+                        if resp.status == _HTTP_TOO_MANY_REQUESTS
+                        else delay
+                    )
+                    delay = _retry_after(
+                        resp.headers.get("Retry-After")
+                        or resp.headers.get("retry-after"),
+                        default_delay,
+                    )
+                    last_error = f"HTTP {resp.status} after {attempt + 1} attempts"
+                    failure = {
+                        "success": False,
+                        "error": "http_error",
+                        "message": last_error,
+                        "status": resp.status,
+                    }
+                    if resp.status == _HTTP_TOO_MANY_REQUESTS:
+                        # Surface the provider-advised cooldown so
+                        # callers (redeem) can honour it without
+                        # replaying the rejected request.
+                        failure["retry_after"] = delay
+                elif not 200 <= resp.status < 300:
+                    return {
+                        "success": False,
+                        "error": "http_error",
+                        "message": f"HTTP {resp.status}",
+                        "status": resp.status,
+                    }
+                else:
+                    data = await resp.json()
+                    return {"success": True, "data": data, "status": resp.status}
 
         except (
             aiohttp.ClientConnectionError,
@@ -302,7 +336,7 @@ async def request_json(
             last_error = SYSTEM_MESSAGES["ERR_NETWORK"]
             failure = {"success": False, "error": "network", "message": last_error}
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             last_error = SYSTEM_MESSAGES["ERR_TIMEOUT"]
             failure = {"success": False, "error": "timeout", "message": last_error}
 
@@ -375,7 +409,7 @@ class _CurlRequestContext:
                     allow_redirects=self._kwargs.get("allow_redirects", True),
                 )
         except curl_exc.Timeout as error:
-            raise asyncio.TimeoutError from error
+            raise TimeoutError from error
         except curl_exc.RequestException as error:
             # Includes connection drops mid-response: callers treat this
             # as network/outcome-unknown and never blindly resubmit.
@@ -419,7 +453,7 @@ class _CurlSession:
         return None
 
 
-def create_session() -> Any:
+def create_session() -> ManagedHttpSession:
     """Chrome-impersonating session; loud aiohttp fallback for local dev.
 
     The aiohttp path (DummyCookieJar, cookies managed per request) has
@@ -435,15 +469,20 @@ def create_session() -> Any:
             "requirements.txt for Chrome impersonation.",
             file=sys.stderr,
         )
-        return aiohttp.ClientSession(
-            connector=aiohttp.TCPConnector(
-                limit=CONNECTOR_LIMIT,
-                limit_per_host=CONNECTOR_LIMIT_PER_HOST,
-            ),
-            cookie_jar=aiohttp.DummyCookieJar(),
-            timeout=aiohttp.ClientTimeout(
-                total=REQUEST_TIMEOUT_SECONDS,
-                connect=CONNECT_TIMEOUT_SECONDS,
+        # aiohttp's request() kwargs are narrower than the protocol's
+        # **kwargs: Any; request_json only passes shapes both accept.
+        return cast(
+            ManagedHttpSession,
+            aiohttp.ClientSession(
+                connector=aiohttp.TCPConnector(
+                    limit=CONNECTOR_LIMIT,
+                    limit_per_host=CONNECTOR_LIMIT_PER_HOST,
+                ),
+                cookie_jar=aiohttp.DummyCookieJar(),
+                timeout=aiohttp.ClientTimeout(
+                    total=REQUEST_TIMEOUT_SECONDS,
+                    connect=CONNECT_TIMEOUT_SECONDS,
+                ),
             ),
         )
     return _CurlSession()

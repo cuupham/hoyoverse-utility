@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
-from src.config import SYSTEM_MESSAGES
+from src.config import SYSTEM_MESSAGES, VERDICT_FAILED, VERDICT_OK
 from src.models.game import Game
-from src.models.results import CheckinResults, RedeemResult, RedemptionResults
+from src.models.results import (
+    CheckinResults,
+    RedeemResult,
+    RedemptionResults,
+    RunMode,
+    iter_redeem_results,
+    redeem_status,
+)
 from src.utils.display import checkin_label, format_result_line
 from src.utils.sanitize import mask_sensitive, redact_sensitive
+from src.utils.timekeeping import TZ
 
 SUMMARY_PATH_ENV = "GITHUB_STEP_SUMMARY"
 
@@ -34,9 +42,10 @@ def _cell(text: str) -> str:
 
 
 def _redeem_status_label(result: RedeemResult, code: str) -> str:
-    if result.get("skipped_already_redeemed"):
+    status = redeem_status(result)
+    if status == "skipped_already_redeemed":
         return "⏭️ " + SYSTEM_MESSAGES["REDEEM_SKIPPED_REDEEMED"]
-    if result.get("skipped_known_failure"):
+    if status == "skipped_known_failure":
         label = "⏭️ " + SYSTEM_MESSAGES["REDEEM_SKIPPED_KNOWN"]
         message = result.get("message", "")
         detail = redact_sensitive(
@@ -44,9 +53,9 @@ def _redeem_status_label(result: RedeemResult, code: str) -> str:
             [code],
         )
         return f"{label} {detail}" if detail else label
-    if result.get("success"):
+    if status == "success":
         return "✅ " + SYSTEM_MESSAGES["REDEEM_SUCCESS"]
-    if result.get("outcome_unknown"):
+    if status == "unknown":
         return "❌ " + SYSTEM_MESSAGES["REDEEM_OUTCOME_UNKNOWN"]
     retcode = result.get("retcode")
     prefix = f"[{retcode}] " if retcode is not None else ""
@@ -58,19 +67,14 @@ def _redeem_section(redeem_results: RedemptionResults) -> list[str]:
     so full redeem codes never appear here (nor echoed in messages)."""
     rows: list[str] = []
     skipped = 0
-    for account, games in redeem_results.items():
-        for game, regions in games.items():
-            for region, codes in regions.items():
-                for code, result in codes.items():
-                    if result.get("skipped_known_failure") or result.get(
-                        "skipped_already_redeemed"
-                    ):
-                        skipped += 1
-                    rows.append(
-                        f"| {_cell(account)} | {_cell(game.value.name)} | "
-                        f"{_cell(region)} | {_cell(mask_sensitive(code))} | "
-                        f"{_cell(_redeem_status_label(result, code))} |"
-                    )
+    for account, game, region, code, result in iter_redeem_results(redeem_results):
+        if redeem_status(result).startswith("skipped_"):
+            skipped += 1
+        rows.append(
+            f"| {_cell(account)} | {_cell(game.value.name)} | "
+            f"{_cell(region)} | {_cell(mask_sensitive(code))} | "
+            f"{_cell(_redeem_status_label(result, code))} |"
+        )
     if not rows:
         return []
     lines = [
@@ -102,7 +106,7 @@ def _batch_lines(
             continue
         details = []
         if offline is not None:
-            vn = datetime.fromtimestamp(offline, tz=timezone(timedelta(hours=7)))
+            vn = datetime.fromtimestamp(offline, tz=TZ)
             details.append(f"hết hạn {vn:%H:%M %d/%m/%Y} (giờ VN)")
         if skipped:
             details.append(f"bỏ qua {skipped} code OFF/hết hạn")
@@ -115,12 +119,12 @@ def build_summary(
     failures: list[str],
     seconds: float,
     redeem_results: RedemptionResults | None = None,
-    mode: str = "full",
+    mode: RunMode = "full",
     batch_offline_at: dict[Game, int | None] | None = None,
     skipped_inactive: dict[Game, int] | None = None,
 ) -> str:
     if mode == "redeem-only":
-        verdict = "THẤT BẠI" if failures else "THÀNH CÔNG"
+        verdict = VERDICT_FAILED if failures else VERDICT_OK
         header = (
             f"KẾT QUẢ  {verdict} · redeem-only (không điểm danh) · "
             f"{len(failures)} lỗi · {seconds:.1f}s"
@@ -173,7 +177,7 @@ def write_job_summary(
     failures: list[str],
     seconds: float,
     redeem_results: RedemptionResults | None = None,
-    mode: str = "full",
+    mode: RunMode = "full",
     batch_offline_at: dict[Game, int | None] | None = None,
     skipped_inactive: dict[Game, int] | None = None,
 ) -> None:
