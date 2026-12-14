@@ -28,14 +28,16 @@ COOKIE_WHITELIST = (
 
 @dataclass(frozen=True)
 class Account:
-    """Account dataclass - truly immutable, thread-safe.
+    """Account snapshot plus its in-run cookie jar.
 
-    cookies sử dụng MappingProxyType để đảm bảo immutability hoàn toàn,
-    vì frozen=True chỉ ngăn reassign attribute, không ngăn mutate dict.
+    The snapshot (name + parsed cookies) is immutable: frozen attributes
+    plus a MappingProxyType. The raw copied header is not retained; only
+    the parsed mapping is kept, and requests send the whitelisted subset.
+    The jar is the one deliberately mutable part, scoped to this account
+    for a single run.
     """
 
     name: str
-    cookie_str: str = field(repr=False)
     cookies: Mapping[str, str] = field(
         default_factory=lambda: MappingProxyType({}), repr=False
     )
@@ -72,7 +74,7 @@ class Account:
         if missing:
             raise ValueError(f"{name}: Missing required cookies: {missing}")
 
-        return cls(name=name, cookie_str=cookie_str, cookies=MappingProxyType(cookies))
+        return cls(name=name, cookies=MappingProxyType(cookies))
 
     @property
     def filtered_cookie_header(self) -> str:

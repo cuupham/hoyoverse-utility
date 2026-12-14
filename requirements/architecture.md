@@ -27,7 +27,7 @@ This is a Python CLI application, run locally or by GitHub Actions. It has no we
 | Shared timezone/clock fields | [timekeeping.py](../src/utils/timekeeping.py) |
 | Ordered report logging and execution context | [logger.py](../src/utils/logger.py) |
 
-Models do not import HTTP builders or generate requests. `GameInfo` holds provider identifiers; the request builder consumes it. Display consumes structured statuses and does not infer business state from translated messages.
+Models do not import HTTP builders or generate requests. `GameInfo` holds provider identifiers; the request builder consumes it. Display labels consume structured statuses and do not infer business state from translated messages.
 
 ## Main flow
 

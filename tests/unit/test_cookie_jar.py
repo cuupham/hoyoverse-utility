@@ -150,5 +150,7 @@ class TestRequestJsonJar:
     async def test_jars_do_not_cross_accounts(self, mock_accounts):
         acc1, acc2 = mock_accounts
         acc1.cookie_jar.absorb(["acw_tc=only-acc1; Path=/; Max-Age=3600"], BBS)
-        assert "only-acc1" in acc1.cookie_jar.merge(acc1.cookie_str, BBS)
-        assert "only-acc1" not in acc2.cookie_jar.merge(acc2.cookie_str, BBS)
+        assert "only-acc1" in acc1.cookie_jar.merge(acc1.filtered_cookie_header, BBS)
+        assert "only-acc1" not in acc2.cookie_jar.merge(
+            acc2.filtered_cookie_header, BBS
+        )
