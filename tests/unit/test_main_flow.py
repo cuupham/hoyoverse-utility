@@ -1,7 +1,7 @@
 """Tests cho main.py - tất cả functions và exit paths"""
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -18,7 +18,6 @@ def valid_cookie():
 
 
 class TestRunCheckin:
-    @pytest.mark.asyncio
     async def test_returns_dict_by_account_name(self, mock_session, mock_accounts):
         mock_result = {game: {"success": True, "message": "OK"} for game in Game}
         with patch(
@@ -132,7 +131,6 @@ class TestFetchRedemptionData:
 
 
 class TestRunRedeemForAll:
-    @pytest.mark.asyncio
     async def test_filters_eligible_accounts(self, mock_session, mock_accounts):
         cdkeys = {Game.GENSHIN: ["CODE1"], Game.STAR_RAIL: [], Game.ZZZ: []}
         # ACC_1 có UID, ACC_2 không
@@ -151,7 +149,6 @@ class TestRunRedeemForAll:
         assert mock_redeem.call_count == 1  # chỉ ACC_1
         assert "ACC_1" in result
 
-    @pytest.mark.asyncio
     async def test_no_eligible_returns_empty(self, mock_session, mock_accounts):
         cdkeys = {game: ["CODE1"] for game in Game}
         account_uids = {
@@ -327,7 +324,6 @@ class TestMainExitPaths:
         assert result["redeem"] == []
         assert len(result["failures"]) == len(Game)
 
-    @pytest.mark.asyncio
     async def test_no_env_accounts_exits(self, tmp_path):
         with (
             patch("src.main.load_accounts", return_value={}),
@@ -346,7 +342,6 @@ class TestMainExitPaths:
         assert data["redeem"] == []
         assert data["failures"] == [SYSTEM_MESSAGES["VALIDATION_NONE_FOUND"]]
 
-    @pytest.mark.asyncio
     async def test_invalid_account_source_exits_with_clear_error(self, tmp_path):
         """A bad ACCOUNTS_SOURCE is a clear error, not a bare traceback —
         and it still writes a result file."""
@@ -370,7 +365,6 @@ class TestMainExitPaths:
         assert data["run"]["exit_code"] == 1
         assert data["failures"] == [mock_error.call_args.args[1]]
 
-    @pytest.mark.asyncio
     async def test_all_cookies_invalid_exits(self, valid_cookie, tmp_path):
         with (
             patch("src.main.load_accounts", return_value={"ACC_1": "bad_cookie"}),
@@ -386,7 +380,6 @@ class TestMainExitPaths:
         assert data["accounts"] == []
         assert any("ACC_1" in failure for failure in data["failures"])
 
-    @pytest.mark.asyncio
     async def test_all_validation_failed_exits(self, valid_cookie, tmp_path):
         mock_session = AsyncMock()
         mock_session.__aenter__.return_value = mock_session
@@ -412,7 +405,6 @@ class TestMainExitPaths:
             {"name": "ACC_1", "valid": False, "email_mask": None}
         ]
 
-    @pytest.mark.asyncio
     async def test_prune_skipped_when_fetch_returns_no_data(
         self, mock_account, valid_cookie, tmp_path
     ):
@@ -429,7 +421,7 @@ class TestMainExitPaths:
             "asia",
             "USED",
             -2017,
-            datetime(2026, 12, 7, tzinfo=timezone.utc),
+            datetime(2026, 12, 7, tzinfo=UTC),
         )
         assert store.save() is True
 
@@ -459,7 +451,6 @@ class TestMainExitPaths:
         entry = state["entries"]["ACC_1|gs|asia|USED|-2017"]
         assert entry["absent_runs"] == 0
 
-    @pytest.mark.asyncio
     async def test_full_flow_no_codes(self, mock_account, valid_cookie):
         """Full flow khi không có codes → skip redeem"""
         mock_session = AsyncMock()
@@ -485,7 +476,6 @@ class TestMainExitPaths:
             await main_module.main()
             mock_redeem.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_full_flow_with_codes_and_redeem_results(
         self, mock_account, valid_cookie, tmp_path
     ):
@@ -536,7 +526,6 @@ class TestMainExitPaths:
         assert "code" not in data["redeem"][0]
         assert data["redeem"][0]["success"] is True
 
-    @pytest.mark.asyncio
     async def test_codes_without_matching_uids_is_not_a_failure(
         self, mock_account, valid_cookie, tmp_path
     ):
@@ -575,7 +564,6 @@ class TestMainExitPaths:
         assert data["redeem"] == []
         assert data["failures"] == []
 
-    @pytest.mark.asyncio
     async def test_only_known_redeem_rejection_exits_zero_and_writes_result(
         self, mock_accounts, valid_cookie, tmp_path
     ):
@@ -660,7 +648,6 @@ class TestMainExitPaths:
 
 
 class TestFetchRedemptionDataEmpty:
-    @pytest.mark.asyncio
     async def test_empty_accounts_returns_empty(self, mock_session):
         """Empty accounts produce empty redemption data without fetch errors."""
         from src.main import fetch_redemption_data
@@ -788,7 +775,6 @@ class TestFailureCollection:
 
 
 class TestValidateAccountsOutput:
-    @pytest.mark.asyncio
     async def test_lists_each_account_and_reports_errors_once(
         self, mock_session, mock_accounts
     ):
@@ -803,7 +789,6 @@ class TestValidateAccountsOutput:
 
         assert result.errors == ["ACC_2 · expired"]
 
-    @pytest.mark.asyncio
     async def test_transient_check_failure_keeps_account_but_reports_error(
         self, mock_session, mock_accounts
     ):
@@ -822,7 +807,6 @@ class TestValidateAccountsOutput:
         assert [acc.name for acc in result.valid_accounts] == ["ACC_1", "ACC_2"]
         assert result.errors == ["ACC_2 · timeout"]
 
-    @pytest.mark.asyncio
     async def test_invalid_credentials_are_still_excluded(
         self, mock_session, mock_accounts
     ):
@@ -840,7 +824,6 @@ class TestValidateAccountsOutput:
 
         assert [acc.name for acc in result.valid_accounts] == ["ACC_1"]
 
-    @pytest.mark.asyncio
     async def test_expired_cookie_error_names_account_and_rotation(
         self, mock_session, mock_accounts
     ):
@@ -868,7 +851,6 @@ class TestValidateAccountsOutput:
 
 
 class TestMainReporting:
-    @pytest.mark.asyncio
     async def test_failed_run_reports_result_and_writes_summary(
         self, mock_account, valid_cookie, tmp_path
     ):

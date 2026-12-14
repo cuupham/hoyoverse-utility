@@ -19,9 +19,17 @@ from src.config import (
 )
 from src.models.account import Account
 from src.models.game import REGIONS, Game
-from src.models.results import RedeemResult
+from src.models.results import ErrorKind, RedeemResult
 from src.utils.known_failures import KnownFailuresStore
 from src.utils.timekeeping import unix_ms
+
+# Redeem errors where the code may still have been consumed, so the
+# outcome is unknown rather than failed. Deliberately narrower than
+# check-in's set (checkin.py): http_error only counts for 3xx/5xx,
+# because a definite 4xx answer must not be reclassified as unknown.
+_UNKNOWN_REDEEM_ERROR_KINDS: frozenset[ErrorKind] = frozenset(
+    {"network", "timeout", "invalid_json", "invalid_response", "unknown"}
+)
 
 
 class RedeemCooldown:
@@ -114,13 +122,7 @@ async def exchange_cdkey(
         message=message,
         error_kind=parsed.error_kind,
     )
-    if parsed.error_kind in {
-        "network",
-        "timeout",
-        "invalid_json",
-        "invalid_response",
-        "unknown",
-    } or (
+    if parsed.error_kind in _UNKNOWN_REDEEM_ERROR_KINDS or (
         parsed.error_kind == "http_error"
         and (300 <= status < 400 or 500 <= status < 600)
     ):
@@ -282,4 +284,7 @@ async def run_redeem_for_account(
 
     game_results = await asyncio.gather(*tasks)
 
-    return {game: result for (game, _, _), result in zip(games_to_redeem, game_results)}
+    return {
+        game: result
+        for (game, _, _), result in zip(games_to_redeem, game_results, strict=True)
+    }

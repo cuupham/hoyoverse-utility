@@ -1,8 +1,8 @@
 """Account model - Đại diện cho một tài khoản HoYoLab"""
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Mapping
 
 from src.utils.cookie_jar import SessionCookieJar
 

@@ -12,6 +12,8 @@ on:
       - 'pyproject.toml'
       - 'pytest.ini'
       - '.github/workflows/**'
+      - '.github/dependabot.yml'
+      - 'accounts.meta.json.example'
   pull_request:
     branches: [main]
     paths:
@@ -23,6 +25,8 @@ on:
       - 'pyproject.toml'
       - 'pytest.ini'
       - '.github/workflows/**'
+      - '.github/dependabot.yml'
+      - 'accounts.meta.json.example'
 
 permissions:
   contents: read
@@ -51,6 +55,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
 
       - name: Install dependencies
         run: |
@@ -62,8 +69,8 @@ jobs:
 
       - name: Check formatting, lint and types
         run: |
-          python -m black --check src tests
-          python -m ruff check src tests
+          python -m black --check src tests scripts
+          python -m ruff check src tests scripts
           python -m mypy src
 
       - name: Run tests with coverage

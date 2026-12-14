@@ -15,7 +15,7 @@ class TestGenerateBrowserHeaders:
     def test_version_locked_to_impersonate_target(self):
         # A chrome152 ClientHello under another UA version is itself a
         # fingerprint mismatch; all three must move together.
-        assert IMPERSONATE_TARGET == f"chrome{CHROME_VERSION}"
+        assert f"chrome{CHROME_VERSION}" == IMPERSONATE_TARGET
         headers = generate_browser_headers()
         assert f"Chrome/{CHROME_VERSION}.0.0.0" in headers["user-agent"]
         assert headers["sec-ch-ua"] == SEC_CH_UA
@@ -36,4 +36,4 @@ class TestGenerateBrowserHeaders:
 class TestBrowserHeadersCache:
     def test_module_level_cache_exists(self):
         assert isinstance(BROWSER_HEADERS, dict)
-        assert BROWSER_HEADERS == generate_browser_headers()
+        assert generate_browser_headers() == BROWSER_HEADERS

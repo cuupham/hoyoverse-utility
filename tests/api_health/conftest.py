@@ -18,7 +18,7 @@ def live_accounts() -> list[Account]:
     except ValueError as error:
         pytest.fail(str(error))
     if not accounts:
-        pytest.skip("No live accounts. Set ACC_* or tests/auth/.env.ps1")
+        pytest.skip("No live accounts. Set ACC_* or tests/auth/.env.ps1 / .env.sh")
     return accounts
 
 

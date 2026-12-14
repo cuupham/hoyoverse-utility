@@ -9,7 +9,7 @@
 
 Dự án đã được phân tách thành các tài liệu nhỏ để dễ tra cứu và bảo trì:
 - 📖 [API Contract & Configuration](api_contract.md) - Chi tiết các endpoints, headers, payloads cho Check-in/Redeem.
-- 🏗️ [System Architecture & Flows](architecture.md) - Sơ đồ luồng, chiến lược đa luồng (Threading), và cấu trúc thư mục.
+- 🏗️ [System Architecture & Flows](architecture.md) - Sơ đồ luồng, chiến lược asyncio, và cấu trúc thư mục.
 - ⚠️ [Error Handling & Codes](error_codes.md) - Output console format, bảng mã lỗi và pattern xử lý ngoại lệ.
 
 ## 1. Tổng quan hệ thống
@@ -41,11 +41,8 @@ Dự án đã được phân tách thành các tài liệu nhỏ để dễ tra 
 
 - **Điểm danh (Check-in):** Không phân biệt server, chỉ cần account có chơi game đó
 - **Nhập redeem code:** Phân biệt theo game + server (cần UID tương ứng)
-- **Số lượng code mỗi live stream:**
-  - Genshin: 3 codes
-  - Star Rail: 3 codes  
-  - ZZZ: 1 code
-- **Rate limit:** Delay **5 giây** giữa mỗi lần nhập code (cùng account, cùng server)
+- **Số lượng code mỗi live stream:** lấy động từ guide/material, không giả định số lượng hay hạn dùng cố định; code OFF/quá `offline_at` bị bỏ qua và đếm riêng.
+- **Rate limit:** Delay giữa mỗi lần nhập code theo `REDEEM_DELAY_SECONDS` trong `src/config.py` (cooldown provider + margin).
 - **Fetch result:** Kết quả rỗng thành công phải khác lỗi provider/transport/schema.
   Danh sách code dùng chung cho mọi account: fetch thành công (rỗng hay có code)
   là dừng cho game đó (thường đúng 1 request/game); chỉ fallback tuần tự sang
@@ -98,7 +95,7 @@ mi18nLang=en-us; _HYVUUID=xxx; _MHYUUID=xxx; cookie_token_v2=xxx; account_mid_v2
 
 > [!IMPORTANT]
 > - Cookies có thể hết hạn sau một thời gian, cần update lại trong GitHub Secrets
-> - Delay 5s giữa các lần nhập code là BẮT BUỘC để tránh bị rate limit
+> - Delay giữa các lần nhập code (`REDEEM_DELAY_SECONDS`, `src/config.py`) là BẮT BUỘC để tránh bị rate limit
 > - API có thể thay đổi bất cứ lúc nào từ phía Hoyoverse
 
 > [!WARNING]
@@ -106,10 +103,6 @@ mi18nLang=en-us; _HYVUUID=xxx; _MHYUUID=xxx; cookie_token_v2=xxx; account_mid_v2
 > - KHÔNG share cookies với người khác
 > - Tool này chỉ dành cho mục đích cá nhân
 
-> [!NOTE]
-> - Genshin và Star Rail thường có 3 codes mỗi live stream (6 tuần/lần)
-> - ZZZ thường chỉ có 1 code
-> - Codes thường hết hạn sau 12-24 giờ từ lúc công bố
 
 ---
 
@@ -127,7 +120,7 @@ discovery and markers.
 
 ### 5.2. Các kịch bản Test quan trọng
 
-- **Session Isolation**: Đảm bảo `ClientSession` dùng `DummyCookieJar` để không bị rò rỉ cookie giữa các tài khoản khi chạy song song.
+- **Session Isolation**: transport production tạo session mới cho từng request và cookie jar riêng theo account; fallback aiohttp dùng `DummyCookieJar`. Cookie không rò giữa các tài khoản chạy song song.
 - **Header Differentiation**: Kiểm tra `x-rpc-*` headers được gửi đúng theo từng loại game (Sol vs Luna).
 - **Redeem independence**: Mỗi code và region được thử độc lập; không suy diễn
   Hyl retcode thành expiry hoặc region ineligibility và không suppress code
@@ -146,9 +139,6 @@ Commands live in the [README](../README.md#local-development) and [tests/README.
 ---
 
 ## 6. Roadmap & Tương lai (Planned)
-
-### 🌎 Standardized Local Timezone
-Tự động lấy múi giờ hệ thống (Local Timezone) thay vì mặc định `Asia/Saigon`. Đảm bảo tính nhất quán khi người dùng chạy tool ở các khu vực khác nhau trên thế giới.
 
 ### 🧹 Clean Logistics Report
 Cải thiện hiển thị: Tự động ẩn danh sách các account có UID fetch thành công

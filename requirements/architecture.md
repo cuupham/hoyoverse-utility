@@ -8,7 +8,7 @@ This is a Python CLI application, run locally or by GitHub Actions. It has no we
 |---|---|
 | Entry point, account fallback, scheduling independent tasks, exit status | [main.py](../src/main.py) |
 | Endpoint routes, timeouts, attempt limits, shared display messages | [config.py](../src/config.py) |
-| Serialization and browser fallback constants | [constants.py](../src/constants.py) |
+| Browser fingerprint profile and shared JSON serialization | [constants.py](../src/constants.py) |
 | Immutable account/cookie representation | [account.py](../src/models/account.py) |
 | Game/region metadata and derived reverse lookups | [game.py](../src/models/game.py) |
 | Transport/provider/application result contracts | [results.py](../src/models/results.py) |
@@ -17,7 +17,12 @@ This is a Python CLI application, run locally or by GitHub Actions. It has no we
 | Check-in orchestration and response interpretation | [checkin.py](../src/api/checkin.py) |
 | Read-only code/role fetches | [redeem_fetch.py](../src/api/redeem_fetch.py) |
 | Code redemption and per-region sequencing | [redeem_exchange.py](../src/api/redeem_exchange.py) |
-| CLI tables and short status labels | [display.py](../src/utils/display.py) |
+| Short status labels for summaries | [display.py](../src/utils/display.py) |
+| Per-account server-set cookie jar | [cookie_jar.py](../src/utils/cookie_jar.py) |
+| Remembered redeem outcomes state | [known_failures.py](../src/utils/known_failures.py) |
+| Per-run result JSON file | [result_file.py](../src/utils/result_file.py) |
+| Provider-text sanitizing and masking | [sanitize.py](../src/utils/sanitize.py) |
+| Job summary rendering | [summary.py](../src/utils/summary.py) |
 | Runtime ACC_* discovery | [environment.py](../src/utils/environment.py) |
 | Shared timezone/clock fields | [timekeeping.py](../src/utils/timekeeping.py) |
 | Ordered report logging and execution context | [logger.py](../src/utils/logger.py) |
@@ -29,8 +34,8 @@ Models do not import HTTP builders or generate requests. `GameInfo` holds provid
 1. Read nonempty ACC_* values and parse accounts. Invalid configuration remains a run failure; healthy accounts can continue.
 2. Validate cookies concurrently. Credential invalidity and validation outages have separate statuses. If no account is usable, exit with code 1 after session cleanup.
 3. Run check-in and redemption-data fetching concurrently (`--mode full`, the default). With `--mode redeem-only` (evening run), skip check-in and only fetch redemption data. With `--mode checkin-only`, only check in: no code/UID fetch, no redeem, and the remembered redeem-outcome state is neither loaded nor saved.
-4. Display check-in, fetched codes/regions and unrecovered fetch errors (check-in only in `checkin-only` mode).
-5. Redeem available codes for accounts with UIDs in matching games (skipped in `checkin-only` mode). Display results after execution.
+4. Redeem available codes for accounts with UIDs in matching games (skipped in `checkin-only` mode).
+5. Write the per-run result JSON and job summary from the structured results.
 6. Close the shared session, then return exit 0 or exit 1 according to the [error policy](error_codes.md).
 
 ## Concurrency and request lifecycle
@@ -56,7 +61,7 @@ Runtime dependencies are pinned in [requirements.txt](../requirements.txt). [req
 
 ## Local verification tools and privacy
 
-[tests/support/accounts.py](../tests/support/accounts.py) is the shared live-test/debug loader. It prefers ACC_* environment values and lazily reads `tests/auth/.env.ps1` only when no values are configured. It parses declarations without executing PowerShell. Invalid configured credentials fail explicitly.
+[tests/support/accounts.py](../tests/support/accounts.py) is the shared live-test/debug loader. It prefers ACC_* environment values and lazily reads `tests/auth/.env.ps1` / `tests/auth/.env.sh` only when no values are configured. It parses declarations without executing them. Invalid configured credentials fail explicitly.
 
 Default mocked tests do not load credentials. Live API health tests and the diagnostic script perform read operations only. Diagnostics use production wrappers and show account aliases, game/region names and check-in state; they do not print cookies, raw account IDs, nicknames or UIDs. Do not commit credential files or share private credentials in logs/issues.
 

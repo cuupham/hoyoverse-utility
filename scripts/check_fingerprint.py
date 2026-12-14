@@ -24,11 +24,9 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-sys.path.insert(
-    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from src.constants import CHROME_VERSION, IMPERSONATE_TARGET  # noqa: E402
+from src.constants import CHROME_VERSION, IMPERSONATE_TARGET
 
 _DESKTOP_CHROME = re.compile(r"^chrome(\d+)$")
 
@@ -54,7 +52,7 @@ def probe_preset_ua(target: str) -> str:
     seen: dict[str, str] = {}
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802 - http.server API
+        def do_GET(self):
             seen.update(self.headers)
             self.send_response(200)
             self.end_headers()
@@ -69,7 +67,8 @@ def probe_preset_ua(target: str) -> str:
     try:
         requests.get(
             f"http://127.0.0.1:{server.server_port}/",
-            impersonate=target, timeout=10,
+            impersonate=target,
+            timeout=10,
         )
     finally:
         server.server_close()
@@ -80,37 +79,47 @@ def main() -> int:
     try:
         from curl_cffi.requests.impersonate import BrowserType
     except ImportError:
-        print("::error::curl_cffi not installed; fingerprint check "
-              "cannot run (install requirements.txt)")
+        print(
+            "::error::curl_cffi not installed; fingerprint check "
+            "cannot run (install requirements.txt)"
+        )
         return 1
     current = int(CHROME_VERSION)
     targets = desktop_chrome_targets(b.value for b in BrowserType)
     newer = [(v, t) for v, t in targets if v > current]
-    print(f"fingerprint: current {IMPERSONATE_TARGET}; "
-          f"installed curl_cffi desktop Chrome targets: "
-          f"{[t for _v, t in targets]}")
+    print(
+        f"fingerprint: current {IMPERSONATE_TARGET}; "
+        f"installed curl_cffi desktop Chrome targets: "
+        f"{[t for _v, t in targets]}"
+    )
     if not newer:
         print("fingerprint: no newer Chrome target available.")
         return 0
     windows, other = [], []
-    for version, target in newer:
+    for _version, target in newer:
         ua = probe_preset_ua(target)
         (windows if is_windows_ua(ua) else other).append(target)
         print(f"fingerprint: {target} preset UA: {ua}")
     if other:
-        print(f"fingerprint: newer non-Windows targets ignored "
-              f"(preset platform mismatch): {other}")
+        print(
+            f"fingerprint: newer non-Windows targets ignored "
+            f"(preset platform mismatch): {other}"
+        )
     if windows:
-        print(f"::warning::curl_cffi supports newer Windows Chrome "
-              f"target(s) {windows} (current {IMPERSONATE_TARGET}). "
-              f"Follow requirements/architecture.md 'Chrome "
-              f"fingerprint upgrades': bump "
-              f"IMPERSONATE_TARGET/CHROME_VERSION/SEC_CH_UA "
-              f"together, run tests, probe after merge. "
-              f"Do not auto-merge.")
+        print(
+            f"::warning::curl_cffi supports newer Windows Chrome "
+            f"target(s) {windows} (current {IMPERSONATE_TARGET}). "
+            f"Follow requirements/architecture.md 'Chrome "
+            f"fingerprint upgrades': bump "
+            f"IMPERSONATE_TARGET/CHROME_VERSION/SEC_CH_UA "
+            f"together, run tests, probe after merge. "
+            f"Do not auto-merge."
+        )
     else:
-        print("fingerprint: no newer Windows Chrome target; "
-              "current target is the newest suitable one.")
+        print(
+            "fingerprint: no newer Windows Chrome target; "
+            "current target is the newest suitable one."
+        )
     return 0
 
 

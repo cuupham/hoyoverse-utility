@@ -16,7 +16,6 @@ from src.models.game import Game
 class TestCheckCookie:
     """Test cases cho check_cookie function"""
 
-    @pytest.mark.asyncio
     async def test_check_cookie_success(
         self, mock_session, mock_account, mock_check_cookie_success
     ):
@@ -30,7 +29,6 @@ class TestCheckCookie:
             assert result["email_mask"] == "a****x1234@example.com"
             assert result["error"] is None
 
-    @pytest.mark.asyncio
     async def test_check_cookie_invalid(
         self, mock_session, mock_account, mock_check_cookie_invalid
     ):
@@ -51,7 +49,6 @@ class TestCheckCookie:
 class TestGetCheckinInfo:
     """Test cases cho get_checkin_info function"""
 
-    @pytest.mark.asyncio
     async def test_get_checkin_info_gs(
         self, mock_session, mock_account, mock_checkin_info_not_signed
     ):
@@ -70,7 +67,6 @@ class TestGetCheckinInfo:
             assert "x-rpc-lrsag" in headers
             assert headers["x-rpc-signgame"] == "hk4e"
 
-    @pytest.mark.asyncio
     async def test_get_checkin_info_sr(
         self, mock_session, mock_account, mock_checkin_info_signed
     ):
@@ -93,7 +89,6 @@ class TestGetCheckinInfo:
 class TestDoCheckin:
     """Test cases cho do_checkin function"""
 
-    @pytest.mark.asyncio
     async def test_do_checkin_success(
         self, mock_session, mock_account, mock_checkin_sign_success
     ):
@@ -115,7 +110,6 @@ class TestDoCheckin:
             assert result["day"] == 11  # 10 + 1 (local increment)
             assert "thành công" in result["message"].lower()
 
-    @pytest.mark.asyncio
     async def test_do_checkin_already_signed(self, mock_session, mock_account):
         """Test trường hợp đã điểm danh rồi"""
         signed_processed = {"is_sign": True, "total_sign_day": 11, "error": None}
@@ -128,7 +122,6 @@ class TestDoCheckin:
             assert result["day"] == 11
             assert "trước đó" in result["message"]
 
-    @pytest.mark.asyncio
     async def test_do_checkin_no_character(
         self, mock_session, mock_account, mock_checkin_no_character
     ):
@@ -147,7 +140,6 @@ class TestDoCheckin:
 
 
 class TestCheckinSignNoCharacter:
-    @pytest.mark.asyncio
     @pytest.mark.parametrize("game", [Game.STAR_RAIL, Game.ZZZ])
     async def test_sign_without_character_is_no_character(
         self, mock_session, mock_account, game
@@ -172,7 +164,6 @@ class TestCheckinSignNoCharacter:
 
 
 class TestCheckinFailPaths:
-    @pytest.mark.asyncio
     async def test_check_cookie_api_failure(self, mock_session, mock_account):
         """check_cookie khi API call fail"""
         with patch(
@@ -183,7 +174,6 @@ class TestCheckinFailPaths:
             assert result["valid"] is False
             assert "timeout" in result["error"]
 
-    @pytest.mark.asyncio
     async def test_get_checkin_info_api_failure(self, mock_session, mock_account):
         """get_checkin_info khi API call fail"""
         with patch(
@@ -194,7 +184,6 @@ class TestCheckinFailPaths:
             assert result["error"] == "network"
             assert result["is_sign"] is False
 
-    @pytest.mark.asyncio
     async def test_get_checkin_info_retcode_not_zero(self, mock_session, mock_account):
         """get_checkin_info khi retcode != 0"""
         mock_resp = {
@@ -205,7 +194,6 @@ class TestCheckinFailPaths:
             result = await get_checkin_info(mock_session, mock_account, Game.ZZZ)
             assert result["error"] == "No character"
 
-    @pytest.mark.asyncio
     async def test_do_checkin_sign_post_fail(self, mock_session, mock_account):
         """do_checkin khi sign POST thất bại"""
         not_signed = {"is_sign": False, "total_sign_day": 5, "error": None}
@@ -220,7 +208,6 @@ class TestCheckinFailPaths:
             assert result["success"] is False
             assert "timeout" in result["message"]
 
-    @pytest.mark.asyncio
     async def test_do_checkin_sign_retcode_not_zero(self, mock_session, mock_account):
         """do_checkin khi sign POST trả retcode != 0"""
         not_signed = {"is_sign": False, "total_sign_day": 5, "error": None}
@@ -238,7 +225,6 @@ class TestCheckinFailPaths:
 
 
 class TestRunCheckinForAccount:
-    @pytest.mark.asyncio
     async def test_runs_all_games(self, mock_session, mock_account):
         mock_result = {"success": True, "day": 1, "message": "OK"}
         with patch(
@@ -255,7 +241,6 @@ class TestRunCheckinForAccount:
 
 
 class TestCheckinRetcodePropagation:
-    @pytest.mark.asyncio
     async def test_do_checkin_error_with_retcode(self, mock_session, mock_account):
         """do_checkin truyền retcode từ get_checkin_info khi có lỗi (cover checkin.py:110)"""
         info_with_retcode = {
@@ -269,7 +254,6 @@ class TestCheckinRetcodePropagation:
             assert result["success"] is False
             assert result["retcode"] == -10002
 
-    @pytest.mark.asyncio
     async def test_do_checkin_error_without_retcode(self, mock_session, mock_account):
         """do_checkin khi info không có retcode (network error) → không set retcode"""
         info_no_retcode = {

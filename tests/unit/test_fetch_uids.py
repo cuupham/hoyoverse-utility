@@ -2,8 +2,6 @@
 
 from unittest.mock import patch
 
-import pytest
-
 from src.api.redeem_fetch import fetch_all_uids
 from src.models.game import Game
 
@@ -14,7 +12,6 @@ def _api_result(roles: list[dict]) -> dict:
 
 
 class TestFetchAllUids:
-    @pytest.mark.asyncio
     async def test_maps_real_response_to_games_and_regions(
         self, mock_session, mock_account
     ):
@@ -40,7 +37,6 @@ class TestFetchAllUids:
         assert result.data[Game.ZZZ] == {"asia": "1316327131"}
         assert result.data[Game.GENSHIN] == {}
 
-    @pytest.mark.asyncio
     async def test_multiple_regions_same_game(self, mock_session, mock_account):
         """1 game nhiều region → capture tất cả."""
         roles = [
@@ -59,7 +55,6 @@ class TestFetchAllUids:
             "euro": "700000001",
         }
 
-    @pytest.mark.asyncio
     async def test_makes_single_api_call(self, mock_session, mock_account):
         """Tối ưu cốt lõi: CHỈ 1 request (trước đây 12)."""
         with patch(
@@ -72,7 +67,6 @@ class TestFetchAllUids:
         _, kwargs = mock_call.call_args
         assert kwargs.get("params") is None
 
-    @pytest.mark.asyncio
     async def test_unsupported_game_biz_skipped(self, mock_session, mock_account):
         """game_biz lạ (Honkai 3rd, Tears of Themis) → bỏ qua, không crash."""
         roles = [
@@ -93,7 +87,6 @@ class TestFetchAllUids:
             uids == {} for g, uids in result.data.items() if g is not Game.STAR_RAIL
         )
 
-    @pytest.mark.asyncio
     async def test_unknown_region_skipped(self, mock_session, mock_account):
         """region không có trong REGIONS map → bỏ qua role đó."""
         roles = [
@@ -110,7 +103,6 @@ class TestFetchAllUids:
 
         assert all(uids == {} for uids in result.data.values())
 
-    @pytest.mark.asyncio
     async def test_missing_role_uid_returns_schema_error(
         self, mock_session, mock_account
     ):
@@ -126,7 +118,6 @@ class TestFetchAllUids:
         assert result.data[Game.STAR_RAIL] == {}
         assert not result.success
 
-    @pytest.mark.asyncio
     async def test_empty_list_no_characters(self, mock_session, mock_account):
         """List rỗng (account chưa tạo nhân vật game nào) → tất cả rỗng."""
         with patch("src.api.redeem_fetch.request_json", return_value=_api_result([])):
@@ -135,7 +126,6 @@ class TestFetchAllUids:
         assert all(uids == {} for uids in result.data.values())
         assert len(result.data) == 3
 
-    @pytest.mark.asyncio
     async def test_api_failure_returns_typed_error(self, mock_session, mock_account):
         """Transport failure remains an error even though its data mapping is empty."""
         with patch(
@@ -148,7 +138,6 @@ class TestFetchAllUids:
         assert len(result.data) == 3
         assert result.error == "timeout"
 
-    @pytest.mark.asyncio
     async def test_nonzero_retcode_preserves_provider_error(
         self, mock_session, mock_account
     ):

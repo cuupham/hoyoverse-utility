@@ -44,7 +44,6 @@ def test_message_that_is_only_control_chars_falls_back_to_retcode():
     assert parsed.error == "Error -7"
 
 
-@pytest.mark.asyncio
 async def test_email_mask_is_sanitized(mock_session, mock_account):
     response = {
         "success": True,
@@ -56,7 +55,6 @@ async def test_email_mask_is_sanitized(mock_session, mock_account):
     assert "\n" not in result["email_mask"]
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("code", ["ABC\n::stop-commands::x", "AB C", "AB​C"])
 async def test_cdkey_with_unsafe_characters_is_rejected(
     mock_session, mock_account, code
@@ -77,7 +75,6 @@ async def test_cdkey_with_unsafe_characters_is_rejected(
     assert result.data == []
 
 
-@pytest.mark.asyncio
 async def test_non_ascii_digit_uid_is_rejected(mock_session, mock_account):
     response = {
         "success": True,

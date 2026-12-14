@@ -15,14 +15,6 @@ from src.models.game import Game
 EXCLUDED_MARKERS = ["live"]
 
 
-def pytest_configure(config):
-    """Register custom markers"""
-    for marker in EXCLUDED_MARKERS:
-        config.addinivalue_line(
-            "markers", f"{marker}: Excluded from default run. Chạy: pytest -m {marker}"
-        )
-
-
 def pytest_collection_modifyitems(config, items):
     """Tự động skip các tests có marker trong EXCLUDED_MARKERS khi không chỉ định -m"""
     if config.getoption("-m"):
@@ -127,16 +119,6 @@ def mock_cdkeys_empty() -> dict[Game, list[str]]:
     return {
         Game.GENSHIN: [],
         Game.STAR_RAIL: [],
-        Game.ZZZ: [],
-    }
-
-
-@pytest.fixture
-def mock_cdkeys_invalid() -> dict[Game, list[str]]:
-    """Mock CDKeys - có codes không hợp lệ"""
-    return {
-        Game.GENSHIN: ["EXPIREDCODE001", "INVALIDXXX123", "USEDCODE999"],
-        Game.STAR_RAIL: ["ALREADYREDEEMED"],
         Game.ZZZ: [],
     }
 

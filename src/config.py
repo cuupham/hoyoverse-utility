@@ -1,4 +1,8 @@
-"""Centralized configuration - Tất cả constants và settings"""
+"""Operational settings, messages and provider codes.
+
+Boundary: browser fingerprint values live in src/constants.py;
+per-game metadata lives in src/games.json.
+"""
 
 # ==================== COMMON HEADERS ====================
 COMMON_HEADERS = {
@@ -103,12 +107,9 @@ SYSTEM_MESSAGES = {
     "VALIDATION_ALL_FAILED": "Không thể xác thực account nào; xem lỗi từng account.",
     "VALIDATION_NONE_FOUND": "Không tìm thấy account nào trong environment variables!",
     "VALIDATION_NONE_VALID": "Không có account nào hợp lệ để tiếp tục!",
-    "REDEEM_NO_ELIGIBLE": "Không có account nào có UID cho game đang có code",
     "SYSTEM_NO_CODES": "Không có codes",
     "SYSTEM_NO_UIDS": "Không có UID nào",
     # Display: two-space gap separates a section name from its inline detail
-    "HEADER": "HOYOLAB AUTO TOOL · {time} · trace {trace}",
-    "SECTION_ACCOUNTS": "ACCOUNTS  {valid}/{total} hợp lệ",
     "SECTION_CHECKIN": "CHECK-IN",
     "SECTION_REDEEM": "REDEEM",
     "REDEEM_NONE": "REDEEM  không có code mới",
@@ -125,7 +126,6 @@ SYSTEM_MESSAGES = {
 
 # ==================== STATUS LABELS ====================
 STATUS_ERROR = "LỖI"
-STATUS_UNVERIFIED = "CHƯA XÁC MINH"  # cookie check failed transiently
 VERDICT_OK = "THÀNH CÔNG"
 VERDICT_FAILED = "THẤT BẠI"
 
