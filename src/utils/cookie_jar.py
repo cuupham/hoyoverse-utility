@@ -15,6 +15,9 @@ lifetime is computed: Max-Age counts from receipt, Expires is
 absolute, Max-Age<=0 deletes. Domain/Path scoping is honoured, so a
 cookie set by one HoYoLAB host does not ride requests to another.
 The jar lives for one run and is never written back to the secret.
+The snapshot side is whitelisted in src/models/account.py, so
+timestamp-bound copied cookies (DEVICEFP trio) never leave the
+secret store either.
 """
 
 from __future__ import annotations
@@ -27,30 +30,6 @@ from typing import Callable, Iterable
 from urllib.parse import urlparse
 
 _COOKIE_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
-
-# Copied-secret cookies whose value is a timestamp snapshot. The
-# DEVICEFP trio is minted by page JS with DEVICEFP_SEED_TIME as epoch
-# milliseconds; replaying the copied trio weeks later sends a stale
-# seed time that cannot be refreshed by editing the number alone
-# (the fingerprint is bound to the seed). Drop the trio instead of
-# hardcoding the snapshot; no endpoint here requires it (it is not
-# in REQUIRED_COOKIE_KEYS).
-TIME_RELATIVE_SNAPSHOT_COOKIES = frozenset(
-    {"DEVICEFP", "DEVICEFP_SEED_ID", "DEVICEFP_SEED_TIME"}
-)
-
-
-def strip_time_relative_snapshot_cookies(cookie_header: str) -> str:
-    """Remove timestamp-snapshot cookies from a copied Cookie header."""
-    kept = []
-    for segment in (cookie_header or "").split(";"):
-        segment = segment.strip()
-        if not segment or "=" not in segment:
-            continue
-        name = segment.partition("=")[0].strip()
-        if name not in TIME_RELATIVE_SNAPSHOT_COOKIES:
-            kept.append(segment)
-    return "; ".join(kept)
 
 
 @dataclass
