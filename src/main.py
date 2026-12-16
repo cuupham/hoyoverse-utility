@@ -34,6 +34,7 @@ from src.models.results import (
     AccountValidationResult,
     CheckinResult,
     CheckinResults,
+    CookieValidationResult,
     ProviderResult,
     RedeemResult,
     RedemptionData,
@@ -60,8 +61,22 @@ async def validate_accounts(
     secret và không đổi hành vi.
     """
     meta = metadata or {}
-    tasks = [check_cookie(session, account) for account in accounts]
-    results = await asyncio.gather(*tasks)
+
+    async def check_one(account: Account) -> CookieValidationResult:
+        # One account's unexpected crash must not take the other
+        # accounts' check-in down with it; it degrades to the same
+        # check_failed path as a transport outage.
+        try:
+            return await check_cookie(session, account)
+        except Exception:
+            return CookieValidationResult(
+                valid=False,
+                status="check_failed",
+                email_mask=None,
+                error=SYSTEM_MESSAGES["ERR_UNKNOWN_SECURE"],
+            )
+
+    results = await asyncio.gather(*(check_one(account) for account in accounts))
 
     valid_accounts = []
     errors = []
@@ -102,8 +117,24 @@ async def run_checkin(
     accounts: list[Account],
 ) -> CheckinResults:
     """Chạy check-in cho tất cả accounts song song."""
-    tasks = [run_checkin_for_account(session, account) for account in accounts]
-    results = await asyncio.gather(*tasks)
+
+    async def checkin_one(account: Account) -> dict[Game, CheckinResult]:
+        try:
+            return await run_checkin_for_account(session, account)
+        except Exception:
+            return {
+                game: CheckinResult(
+                    success=False,
+                    status="failed",
+                    day=None,
+                    message=SYSTEM_MESSAGES["ERR_UNKNOWN_SECURE"],
+                    error_kind="unknown",
+                    outcome_unknown=True,
+                )
+                for game in Game
+            }
+
+    results = await asyncio.gather(*(checkin_one(account) for account in accounts))
     return {
         account.name: result for account, result in zip(accounts, results, strict=True)
     }
@@ -127,7 +158,14 @@ async def _fetch_cdkeys_with_fallback(
             [], error=SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"]
         )
         for account in accounts:
-            result = await fetch_cdkeys(session, account, game)
+            try:
+                result = await fetch_cdkeys(session, account, game)
+            except Exception:
+                result = ProviderResult(
+                    [],
+                    error=SYSTEM_MESSAGES["ERR_UNKNOWN_SECURE"],
+                    error_kind="unknown",
+                )
             if result.success:
                 return result
         return result
@@ -145,9 +183,18 @@ async def fetch_account_uids(
     Returns the UIDs by account/game/region plus one error line per
     account whose fetch failed; successful accounts are kept either way.
     """
-    results = await asyncio.gather(
-        *(fetch_all_uids(session, account) for account in accounts)
-    )
+
+    async def fetch_one(
+        account: Account,
+    ) -> ProviderResult[dict[Game, dict[str, str]]]:
+        try:
+            return await fetch_all_uids(session, account)
+        except Exception:
+            return ProviderResult(
+                {}, error=SYSTEM_MESSAGES["ERR_UNKNOWN_SECURE"], error_kind="unknown"
+            )
+
+    results = await asyncio.gather(*(fetch_one(account) for account in accounts))
     account_uids: AccountUids = {}
     errors = []
     for account, result in zip(accounts, results, strict=True):
@@ -214,18 +261,38 @@ async def run_redeem_for_all(
     if not eligible:
         return {}
 
-    results = await asyncio.gather(
-        *(
-            run_redeem_for_account(
+    async def redeem_one(
+        account: Account,
+    ) -> dict[Game, dict[str, dict[str, RedeemResult]]]:
+        # One account's unexpected crash must not lose the other
+        # accounts' redeem results; its codes report outcome unknown.
+        try:
+            return await run_redeem_for_account(
                 session,
                 account,
                 cdkeys,
                 account_uids[account.name],
                 known_outcomes=known_outcomes,
             )
-            for account in eligible
-        )
-    )
+        except Exception:
+            return {
+                game: {
+                    region: {
+                        code: RedeemResult(
+                            success=False,
+                            message=SYSTEM_MESSAGES["ERR_UNKNOWN_SECURE"],
+                            error_kind="unknown",
+                            outcome_unknown=True,
+                        )
+                        for code in cdkeys.get(game, [])
+                    }
+                    for region in account_uids[account.name].get(game, {})
+                }
+                for game in Game
+                if cdkeys.get(game) and account_uids[account.name].get(game)
+            }
+
+    results = await asyncio.gather(*(redeem_one(account) for account in eligible))
     return {
         account.name: result for account, result in zip(eligible, results, strict=True)
     }
