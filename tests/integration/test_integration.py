@@ -97,3 +97,38 @@ class TestIntegrationFlow:
         mock_validate.assert_called_once()
         mock_run_checkin.assert_called_once()
         mock_fetch_data.assert_called_once()
+
+
+class TestPerAccountIsolation:
+    """One account's unexpected crash must not lose the others' results."""
+
+    async def test_validate_accounts_isolates_crash(self, mock_session, mock_accounts):
+        async def check(session, account):
+            if account.name == mock_accounts[0].name:
+                raise RuntimeError("boom")
+            return {
+                "valid": True,
+                "status": "valid",
+                "email_mask": "a****@example.com",
+                "error": None,
+            }
+
+        with patch("src.main.check_cookie", side_effect=check):
+            result = await main_module.validate_accounts(mock_session, mock_accounts)
+        # Crashed account degrades to check_failed (still runs), the
+        # other validates normally; the failure is reported.
+        assert len(result.valid_accounts) == len(mock_accounts)
+        assert any("details hidden" in error for error in result.errors)
+
+    async def test_run_checkin_isolates_crash(self, mock_session, mock_accounts):
+        async def run(session, account):
+            if account.name == mock_accounts[0].name:
+                raise RuntimeError("boom")
+            return {}
+
+        with patch("src.main.run_checkin_for_account", side_effect=run):
+            results = await main_module.run_checkin(mock_session, mock_accounts)
+        crashed = results[mock_accounts[0].name]
+        assert all(not result["success"] for result in crashed.values())
+        assert all(result.get("outcome_unknown") for result in crashed.values())
+        assert results[mock_accounts[1].name] == {}

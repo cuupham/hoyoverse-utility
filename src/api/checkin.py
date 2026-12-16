@@ -258,6 +258,15 @@ async def run_checkin_for_account(
     session: HttpSession, account: Account
 ) -> dict[Game, CheckinResult]:
     """Chạy check-in cho 1 account với tất cả games."""
-    tasks = [do_checkin(session, account, game) for game in Game]
-    game_results = await asyncio.gather(*tasks)
+
+    async def checkin_one(game: Game) -> CheckinResult:
+        # A crash in one game must not lose the other games' results.
+        try:
+            return await do_checkin(session, account, game)
+        except Exception:
+            return _failed_result(
+                SYSTEM_MESSAGES["ERR_UNKNOWN_SECURE"], None, "unknown", unknown=True
+            )
+
+    game_results = await asyncio.gather(*(checkin_one(game) for game in Game))
     return dict(zip(Game, game_results, strict=True))
