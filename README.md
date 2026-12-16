@@ -12,7 +12,7 @@ Automated daily check-in and code redemption for **Genshin Impact**, **Honkai: S
 
 - **Check-in** for all three games and every account. One sign-in covers every character on the account, so the report names the servers it covers instead of checking in per server.
 - **Redeem** codes from HoYoLAB's official guide/material source — only codes still switched on and unexpired, per account/game/region. Known outcomes (already redeemed, stable rejections) are remembered, so repeat attempts are skipped instead of re-called.
-- **Multi-account** via `ACC_*` cookie secrets. The GitHub Actions workflow is wired for `ACC_1`…`ACC_4`; local runs accept any number of `ACC_*` entries.
+- **Multi-account** via `ACC_*` cookie secrets. The GitHub Actions workflow is wired for `ACC_1`…`ACC_5`; local runs accept any number of `ACC_*` entries.
 - **Reports** in the run's job summary plus a `results/*.json` artifact with masked emails/UIDs only — no cookies or redeem codes are ever written there.
 - **Tested**: unit + integration suite with a coverage gate in CI on Python 3.11 and 3.13.
 
@@ -26,7 +26,7 @@ Automated daily check-in and code redemption for **Genshin Impact**, **Honkai: S
 
 1. **Fork** this repository.
 2. **Copy your HoYoLAB cookie:** log in at [HoYoLab](https://www.hoyolab.com), open avatar → *Personal Homepage*, then DevTools (F12) → *Network* tab → find the `getGameRecordCard?uid=...` request and copy the full `Cookie:` header value. It must contain `_MHYUUID`, `_HYVUUID`, `cookie_token_v2` and `account_id_v2`.
-3. **Set up the `live` environment:** in your fork, *Settings* → *Environments* → create `live`, allow only the default branch under *Deployment branches and tags*, and add the cookie as an environment secret named `ACC_1` (repeat with `ACC_2`…`ACC_4` for more accounts). Remove any repository-level copies of these secrets.
+3. **Set up the `live` environment:** in your fork, *Settings* → *Environments* → create `live`, allow only the default branch under *Deployment branches and tags*, and add the cookie as an environment secret named `ACC_1` (repeat with `ACC_2`…`ACC_5` for more accounts). Remove any repository-level copies of these secrets.
 4. **Enable workflows:** GitHub disables them on a fresh fork — open the *Actions* tab and click *I understand my workflows, go ahead and enable them*.
 5. **Run once manually:** *Actions* → *Daily Check-in* → *Run workflow* on the default branch, then check the job summary at the top of the run page.
 6. **Schedule it.** The workflow deliberately has no built-in schedule (GitHub's `schedule` trigger can start hours late), so pick one:
