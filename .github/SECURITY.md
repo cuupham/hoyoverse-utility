@@ -11,7 +11,7 @@ Please use [GitHub's private vulnerability reporting](https://github.com/cuupham
 HoYoLAB cookies (`ACC_*` values) are **full account credentials**. Anyone holding one can access and act on your game accounts.
 
 - **NEVER paste cookies into issues, discussions, PRs, screenshots, or logs**
-- If you accidentally exposed a cookie anywhere public, **log out of all sessions in HoYoLAB immediately** to invalidate it, then re-authenticate
+- If you accidentally exposed a cookie anywhere public, **log out of all sessions and change your HoYoverse account password immediately**, then re-authenticate and replace the secret with a fresh cookie. Treat the exposed cookie as compromised until you have done this
 - Run logs mask emails by design; keep it that way when attaching excerpts
 
 ## Scope
@@ -30,4 +30,4 @@ Out of scope:
 
 ## Supported versions
 
-Only the latest commit on `main` is supported — this project tracks live HoYoLAB APIs that change without notice.
+Only the latest commit on `main` is supported — this project tracks live HoYoLAB APIs that change without notice. Tagged releases are snapshots for reference; fixes land on `main` first.

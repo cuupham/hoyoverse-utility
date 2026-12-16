@@ -59,9 +59,10 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
+reported privately to the maintainer through
 [GitHub private vulnerability reporting](https://github.com/cuupham/hoyoverse-utility/security/advisories/new)
-or via a direct message to [@cuupham](https://github.com/cuupham).
+— mark the report as a Code of Conduct report so it is not mistaken for a
+security issue. Do not report conduct issues in public issues or discussions.
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the
