@@ -11,8 +11,10 @@ Mục đích:
 
 import pytest
 
-from src.api.checkin import check_cookie, get_checkin_info
-from src.api.redeem_fetch import fetch_all_uids, fetch_cdkeys
+from src.api.checkin import get_checkin_info
+from src.api.cookie_validation import check_cookie
+from src.api.redeem_fetch import fetch_cdkeys
+from src.api.roles import fetch_all_uids
 from src.config import RETCODE_NO_CHARACTER
 from src.models.game import Game
 

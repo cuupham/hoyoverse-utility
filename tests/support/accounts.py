@@ -3,8 +3,8 @@
 import re
 from pathlib import Path
 
+from src.account_sources import get_accounts_from_env, parse_dotenv_text
 from src.models.account import Account
-from src.utils.environment import get_accounts_from_env, parse_dotenv_text
 
 DEFAULT_COOKIE_FILE = Path(__file__).resolve().parents[1] / "auth" / ".env.ps1"
 DEFAULT_SH_COOKIE_FILE = Path(__file__).resolve().parents[1] / "auth" / ".env.sh"

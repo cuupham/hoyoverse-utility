@@ -1,16 +1,16 @@
-"""Tests for the known-failure skip list (src/utils/known_failures.py)."""
+"""Tests for the known-failure skip list (src/known_outcomes.py)."""
 
 import json
 from datetime import UTC, datetime, timedelta
 
+from src.known_outcomes import KnownOutcomesStore
 from src.models.game import Game
-from src.utils.known_failures import KnownFailuresStore
 
 NOW = datetime(2026, 12, 7, 2, 45, tzinfo=UTC)
 
 
 def _store(tmp_path):
-    return KnownFailuresStore(tmp_path / "state" / "known.json")
+    return KnownOutcomesStore(tmp_path / "state" / "known.json")
 
 
 class TestLookup:
@@ -78,7 +78,7 @@ class TestPersistence:
         assert store.entries == {}
 
     def test_save_to_unwritable_location_returns_false(self, tmp_path):
-        store = KnownFailuresStore(tmp_path / "nope" / "x" / "known.json")
+        store = KnownOutcomesStore(tmp_path / "nope" / "x" / "known.json")
         # Make the parent a file so mkdir fails.
         blocker = tmp_path / "nope"
         blocker.write_text("x", encoding="utf-8")

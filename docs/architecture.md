@@ -8,24 +8,26 @@ This is a Python CLI application, run locally or by GitHub Actions. It has no we
 |---|---|
 | Entry point, account fallback, scheduling independent tasks, exit status | [main.py](../src/main.py) |
 | Endpoint routes, timeouts, attempt limits, shared display messages | [config.py](../src/config.py) |
-| Browser fingerprint profile and shared JSON serialization | [constants.py](../src/constants.py) |
+| Browser fingerprint profile | [fingerprint.py](../src/fingerprint.py) |
 | Immutable account/cookie representation | [account.py](../src/models/account.py) |
 | Game/region metadata and derived reverse lookups | [game.py](../src/models/game.py) |
 | Transport/provider/application result contracts | [results.py](../src/models/results.py) |
 | HTTP/JSON transport, retries, semaphore, session isolation, provider envelope parsing | [client.py](../src/api/client.py) |
 | Consistent browser headers, RPC headers, page info, sign headers/payload | [request_builder.py](../src/api/request_builder.py) |
 | Check-in orchestration and response interpretation | [checkin.py](../src/api/checkin.py) |
-| Read-only code/role fetches | [redeem_fetch.py](../src/api/redeem_fetch.py) |
+| Cookie validation | [cookie_validation.py](../src/api/cookie_validation.py) |
+| Read-only redeem-code fetch | [redeem_fetch.py](../src/api/redeem_fetch.py) |
+| Game-role (UID/region) lookup | [roles.py](../src/api/roles.py) |
 | Code redemption and per-region sequencing | [redeem_exchange.py](../src/api/redeem_exchange.py) |
-| Short status labels for summaries | [display.py](../src/utils/display.py) |
-| Per-account server-set cookie jar | [cookie_jar.py](../src/utils/cookie_jar.py) |
-| Remembered redeem outcomes state | [known_failures.py](../src/utils/known_failures.py) |
-| Per-run result JSON file | [result_file.py](../src/utils/result_file.py) |
-| Provider-text sanitizing and masking | [sanitize.py](../src/utils/sanitize.py) |
-| Job summary rendering | [summary.py](../src/utils/summary.py) |
-| Runtime ACC_* discovery | [environment.py](../src/utils/environment.py) |
-| Shared timezone/clock fields | [timekeeping.py](../src/utils/timekeeping.py) |
-| Ordered report logging and execution context | [logger.py](../src/utils/logger.py) |
+| Short status labels for summaries | [labels.py](../src/labels.py) |
+| Per-account server-set cookie jar | [cookie_jar.py](../src/cookie_jar.py) |
+| Remembered redeem outcomes state | [known_outcomes.py](../src/known_outcomes.py) |
+| Per-run result JSON file | [run_result.py](../src/run_result.py) |
+| Provider-text sanitizing and masking | [sanitize.py](../src/sanitize.py) |
+| Job summary rendering | [job_summary.py](../src/job_summary.py) |
+| Runtime ACC_* discovery | [account_sources.py](../src/account_sources.py) |
+| Shared timezone/clock fields | [timekeeping.py](../src/timekeeping.py) |
+| Ordered report logging and execution context | [logger.py](../src/logger.py) |
 
 Models do not import HTTP builders or generate requests. `GameInfo` holds provider identifiers; the request builder consumes it. Display labels consume structured statuses and do not infer business state from translated messages.
 
@@ -51,7 +53,7 @@ Models do not import HTTP builders or generate requests. `GameInfo` holds provid
 
 ## Chrome fingerprint upgrades
 
-The impersonation target and every version-bearing header are locked together in `src/constants.py` (`IMPERSONATE_TARGET`, `CHROME_VERSION`, `SEC_CH_UA`). Only move to a target whose curl_cffi preset is Windows desktop: some newer targets are macOS presets (chrome150/chrome154) and would mismatch the declared Windows profile. Dependabot proposes pip and GitHub Actions bumps weekly and never auto-merges; CI runs `scripts/check_fingerprint.py`, which probes newer presets' platforms locally and warns (without failing) when a newer Windows target exists. To upgrade: review the Dependabot PR, check the newest Windows target, bump the three constants together in one commit with the preset's exact `sec-ch-ua` brand list, keep the version-lock tests green, merge, and let the next scheduled check-in be the live confirmation. Do not bump the library alone while leaving the constants behind, and do not chase a newer macOS preset.
+The impersonation target and every version-bearing header are locked together in `src/fingerprint.py` (`IMPERSONATE_TARGET`, `CHROME_VERSION`, `SEC_CH_UA`). Only move to a target whose curl_cffi preset is Windows desktop: some newer targets are macOS presets (chrome150/chrome154) and would mismatch the declared Windows profile. Dependabot proposes pip and GitHub Actions bumps weekly and never auto-merges; CI runs `scripts/check_fingerprint.py`, which probes newer presets' platforms locally and warns (without failing) when a newer Windows target exists. To upgrade: review the Dependabot PR, check the newest Windows target, bump the three constants together in one commit with the preset's exact `sec-ch-ua` brand list, keep the version-lock tests green, merge, and let the next scheduled check-in be the live confirmation. Do not bump the library alone while leaving the constants behind, and do not chase a newer macOS preset.
 
 ## Single sources of truth
 

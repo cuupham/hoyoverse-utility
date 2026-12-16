@@ -92,7 +92,7 @@ class ExecutionContext:
 
 
 # ==================== GLOBAL INSTANCES ====================
-ctx = ExecutionContext()
+execution_context = ExecutionContext()
 logger = logging.getLogger(_LOGGER_NAME)
 
 
@@ -102,7 +102,7 @@ def log_error(account: str, message: str) -> None:
     logger.error(f"[{account}] {message}")
 
 
-def log_print(message: str = "") -> None:
+def log_message(message: str = "") -> None:
     """Thay thế print() để đảm bảo output ordering nhất quán.
 
     Trong CI environments (GitHub Actions), stdout/stderr có thể bị

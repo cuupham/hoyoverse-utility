@@ -9,8 +9,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 import src.main as app
-from src.api.checkin import check_cookie, do_checkin
+from src.api.checkin import do_checkin
 from src.api.client import _get_semaphore
+from src.api.cookie_validation import check_cookie
 from src.api.request_builder import generate_browser_headers
 from src.models.game import Game
 from src.models.results import AccountValidationResult, RedemptionData
@@ -73,7 +74,9 @@ async def test_malformed_sign_payload_reconciles_without_second_post(
 async def test_cookie_check_separates_bad_credentials_from_operational_failure(
     mock_account, response, status
 ):
-    with patch("src.api.checkin.request_json", new=AsyncMock(return_value=response)):
+    with patch(
+        "src.api.cookie_validation.request_json", new=AsyncMock(return_value=response)
+    ):
         result = await check_cookie(None, mock_account)
     assert not result["valid"]
     assert result["status"] == status
@@ -159,7 +162,7 @@ def test_generated_browser_profile_is_consistently_windows_desktop():
 
 
 def test_browser_profile_locked_to_tls_target():
-    from src.constants import CHROME_VERSION, IMPERSONATE_TARGET
+    from src.fingerprint import CHROME_VERSION, IMPERSONATE_TARGET
 
     headers = generate_browser_headers()
     assert f"chrome{CHROME_VERSION}" == IMPERSONATE_TARGET
@@ -257,5 +260,5 @@ async def test_missing_characters_do_not_block_other_eligible_games(mock_account
         results = await app.run_redeem_for_all(None, [mock_account], cdkeys, uids)
     assert results[mock_account.name][Game.GENSHIN]["asia"]["GENSHIN_CODE"]["success"]
     redeem.assert_awaited_once_with(
-        None, mock_account, cdkeys, uids[mock_account.name], known_failures=None
+        None, mock_account, cdkeys, uids[mock_account.name], known_outcomes=None
     )

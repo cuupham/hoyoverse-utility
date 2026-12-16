@@ -102,7 +102,7 @@ The same data is written to `results/<timestamp>.json` (uploaded as the `run-res
 - **Invalid / expired cookie** — the job summary and result JSON name the account. Re-grab the cookie from HoYoLab and make sure it contains `_MHYUUID`, `_HYVUUID`, `cookie_token_v2`, `account_id_v2`.
 - **No accounts found** — check the secret names match exactly (`ACC_1`, `ACC_2`, …), that they are in the `live` environment, and re-run manually.
 - **Rate limited (429)** — wait and re-run later; reduce the account count if it persists.
-- **A code fails** — the report keeps the provider message and retcode per account/game/region. Only codes from the official guide/material source are attempted; see [error_codes.md](requirements/error_codes.md) for exit-code and remembered-outcome rules.
+- **A code fails** — the report keeps the provider message and retcode per account/game/region. Only codes from the official guide/material source are attempted; see [error_codes.md](docs/error_codes.md) for exit-code and remembered-outcome rules.
 
 ## Local development
 
@@ -123,7 +123,7 @@ python -m pytest tests/unit tests/integration --cov=src --cov-fail-under=95
 python -m pytest tests/api_health -m live -v
 ```
 
-This is a CLI application: `src/api/` contains outbound HoYoLAB clients; it does not host a web API or frontend. Design docs live in [`requirements/`](requirements/) — [architecture](requirements/architecture.md), [SPEC](requirements/SPEC.md), [API contract](requirements/api_contract.md), [error codes](requirements/error_codes.md). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
+This is a CLI application: `src/api/` contains outbound HoYoLAB clients; it does not host a web API or frontend. Design docs live in [`docs/`](docs/) — [architecture](docs/architecture.md), [SPEC](docs/SPEC.md), [API contract](docs/api_contract.md), [error codes](docs/error_codes.md). See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
 
 ## FAQ
 

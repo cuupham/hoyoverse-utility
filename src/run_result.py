@@ -35,8 +35,8 @@ from src.models.results import (
     redeem_status,
     region_codes,
 )
-from src.utils.sanitize import mask_sensitive
-from src.utils.timekeeping import format_iso_utc, parse_iso_utc
+from src.sanitize import mask_sensitive
+from src.timekeeping import format_iso_utc, parse_iso_utc
 
 SCHEMA_VERSION = 1
 RESULTS_DIR_ENV = "RESULTS_DIR"

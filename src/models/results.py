@@ -130,8 +130,8 @@ class RedeemResult(_ActionRequired, total=False):
     error_kind: ErrorKind | None
     outcome_unknown: bool
     retry_after: float
-    # True when the attempt was skipped from the known-failure list
-    # (src/utils/known_failures.py) without calling the provider.
+    # True when the attempt was skipped from the known-outcome list
+    # (src/known_outcomes.py) without calling the provider.
     skipped_known_failure: bool
     # True when skipped because this account/game/region/code already
     # redeemed successfully in an earlier run (same state store).

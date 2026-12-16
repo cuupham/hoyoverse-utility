@@ -1,10 +1,10 @@
-"""Tests for the per-run JSON result file (src/utils/result_file.py)."""
+"""Tests for the per-run JSON result file (src/run_result.py)."""
 
 import json
 from datetime import UTC, datetime
 
 from src.models.game import Game
-from src.utils.result_file import (
+from src.run_result import (
     build_run_result,
     result_filename,
     write_run_result,

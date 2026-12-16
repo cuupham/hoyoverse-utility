@@ -4,11 +4,12 @@ from unittest.mock import patch
 
 import pytest
 
-from src.api.checkin import check_cookie
 from src.api.client import parse_provider_envelope
-from src.api.redeem_fetch import fetch_all_uids, fetch_cdkeys
+from src.api.cookie_validation import check_cookie
+from src.api.redeem_fetch import fetch_cdkeys
+from src.api.roles import fetch_all_uids
 from src.models.game import Game
-from src.utils.sanitize import has_unsafe_chars, sanitize_remote_text
+from src.sanitize import has_unsafe_chars, sanitize_remote_text
 
 FORGED = "ok\n::stop-commands::token\r\n::error::fake ::warning::x"
 
@@ -49,7 +50,7 @@ async def test_email_mask_is_sanitized(mock_session, mock_account):
         "success": True,
         "data": {"retcode": 0, "data": {"email_mask": "a****@x.com\n::error::boom"}},
     }
-    with patch("src.api.checkin.request_json", return_value=response):
+    with patch("src.api.cookie_validation.request_json", return_value=response):
         result = await check_cookie(mock_session, mock_account)
     assert result["valid"] is True
     assert "\n" not in result["email_mask"]
@@ -91,7 +92,7 @@ async def test_non_ascii_digit_uid_is_rejected(mock_session, mock_account):
             },
         },
     }
-    with patch("src.api.redeem_fetch.request_json", return_value=response):
+    with patch("src.api.roles.request_json", return_value=response):
         result = await fetch_all_uids(mock_session, mock_account)
     assert not result.success
     assert result.error_kind == "invalid_response"

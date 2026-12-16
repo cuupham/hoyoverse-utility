@@ -9,9 +9,10 @@ from pathlib import Path
 # Support direct execution from any working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from src.api.checkin import check_cookie, get_checkin_info
+from src.api.checkin import get_checkin_info
 from src.api.client import create_session
-from src.api.redeem_fetch import fetch_all_uids
+from src.api.cookie_validation import check_cookie
+from src.api.roles import fetch_all_uids
 from src.config import RETCODE_NO_CHARACTER
 from src.models.game import Game
 from tests.support.accounts import load_live_accounts

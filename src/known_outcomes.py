@@ -52,13 +52,13 @@ from src.config import (
 )
 from src.models.game import Game
 from src.models.results import iter_redeem_results
-from src.utils.timekeeping import format_iso_utc, parse_iso_utc
+from src.timekeeping import format_iso_utc, parse_iso_utc
 
 if TYPE_CHECKING:
     from src.models.results import RedemptionResults
 
 DEFAULT_STATE_PATH = "state/redeem-known-failures.json"
-KNOWN_FAILURES_FILE_ENV = "KNOWN_FAILURES_FILE"
+KNOWN_OUTCOMES_FILE_ENV = "KNOWN_FAILURES_FILE"
 STATE_VERSION = 1
 
 
@@ -79,7 +79,7 @@ SUCCESS_TTL = timedelta(days=30)
 
 def default_state_path() -> Path:
     """State path, overridable with ``KNOWN_FAILURES_FILE`` (tests/CI)."""
-    return Path(os.environ.get(KNOWN_FAILURES_FILE_ENV) or DEFAULT_STATE_PATH)
+    return Path(os.environ.get(KNOWN_OUTCOMES_FILE_ENV) or DEFAULT_STATE_PATH)
 
 
 def _utcnow() -> datetime:
@@ -150,7 +150,7 @@ def _success_key(account: str, game: Game, region: str, code: str) -> str:
     return "|".join([account, game.value.code, region, code, "success"])
 
 
-class KnownFailuresStore:
+class KnownOutcomesStore:
     """In-memory known-outcome lists backed by a JSON state file.
 
     ``entries`` holds remembered rejections; ``success_entries`` holds

@@ -7,8 +7,8 @@ import pytest
 
 from src.api.client import request_json, reset_semaphore
 from src.api.request_builder import build_rpc_headers
+from src.cookie_jar import SessionCookieJar
 from src.models.account import Account
-from src.utils.cookie_jar import SessionCookieJar
 from tests.conftest import MockAsyncCM
 
 BBS = "https://bbs-api-os.hoyolab.com/community/misc/wapi/account/user_brief_info"

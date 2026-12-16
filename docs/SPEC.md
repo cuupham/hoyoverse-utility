@@ -86,7 +86,7 @@ mi18nLang=en-us; _HYVUUID=xxx; _MHYUUID=xxx; cookie_token_v2=xxx; account_mid_v2
 
 ### 2.4. Account model
 
-[Account](../src/models/account.py) keeps only a read-only parsed cookie mapping (the raw copied header is not retained) and derives the whitelisted request header from it. Account.from_cookie_string parses supplied text; it does not read environment variables. Blank credentials and duplicate keys are rejected. Frozen attributes plus MappingProxyType keep the snapshot immutable; the per-account cookie jar is the one deliberately mutable part. Credentials are excluded from repr. This does not make Account a supported dictionary key. Each account also owns an in-memory cookie jar ([src/utils/cookie_jar.py](../src/utils/cookie_jar.py)): `Set-Cookie` values the server returns during a run (time-relative, e.g. WAF `acw_tc`/`cdn_sec_tc` with `Max-Age=3600`, session `SERVERID`/`SERVERCORSID`) are absorbed with their relative lifetime computed from receipt, scoped by Domain/Path, and overlaid on the secret cookie for later requests to the same host — including a server-side auth rotation mid-run. Jars are per-account, never shared across concurrent accounts, and never written back to the secret. Outgoing headers carry only the eight whitelisted snapshot cookies (`ltoken_v2`, `ltmid_v2`, `ltuid_v2`, `cookie_token_v2`, `account_mid_v2`, `account_id_v2`, `_MHYUUID`, `_HYVUUID`, canonical order); the rest of the copied header — including the timestamp-bound `DEVICEFP` trio, whose seed time cannot be refreshed by editing the number — never leaves the secret store.
+[Account](../src/models/account.py) keeps only a read-only parsed cookie mapping (the raw copied header is not retained) and derives the whitelisted request header from it. Account.from_cookie_string parses supplied text; it does not read environment variables. Blank credentials and duplicate keys are rejected. Frozen attributes plus MappingProxyType keep the snapshot immutable; the per-account cookie jar is the one deliberately mutable part. Credentials are excluded from repr. This does not make Account a supported dictionary key. Each account also owns an in-memory cookie jar ([src/cookie_jar.py](../src/cookie_jar.py)): `Set-Cookie` values the server returns during a run (time-relative, e.g. WAF `acw_tc`/`cdn_sec_tc` with `Max-Age=3600`, session `SERVERID`/`SERVERCORSID`) are absorbed with their relative lifetime computed from receipt, scoped by Domain/Path, and overlaid on the secret cookie for later requests to the same host — including a server-side auth rotation mid-run. Jars are per-account, never shared across concurrent accounts, and never written back to the secret. Outgoing headers carry only the eight whitelisted snapshot cookies (`ltoken_v2`, `ltmid_v2`, `ltuid_v2`, `cookie_token_v2`, `account_mid_v2`, `account_id_v2`, `_MHYUUID`, `_HYVUUID`, canonical order); the rest of the copied header — including the timestamp-bound `DEVICEFP` trio, whose seed time cannot be refreshed by editing the number — never leaves the secret store.
 
 ## 3. GitHub Actions
 
@@ -116,7 +116,7 @@ responses. Live API health checks are separate and read-only; they validate read
 
 Test ownership follows the current paths under `tests/unit/`,
 `tests/integration/`, and `tests/api_health/`; local cookie setup is under
-`tests/auth/`. The repository's `pytest.ini` is the source of truth for test
+`tests/auth/`. The `[tool.pytest.ini_options]` section of `pyproject.toml` is the source of truth for test
 discovery and markers.
 
 ### 5.2. Các kịch bản Test quan trọng

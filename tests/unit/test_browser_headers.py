@@ -1,7 +1,7 @@
 """Browser headers are locked to the TLS impersonation target."""
 
 from src.api.request_builder import BROWSER_HEADERS, generate_browser_headers
-from src.constants import CHROME_VERSION, IMPERSONATE_TARGET, SEC_CH_UA
+from src.fingerprint import CHROME_VERSION, IMPERSONATE_TARGET, SEC_CH_UA
 
 
 class TestGenerateBrowserHeaders:

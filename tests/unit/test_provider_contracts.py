@@ -14,15 +14,17 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from src.api.checkin import check_cookie, do_checkin
+from src.api.checkin import do_checkin
 from src.api.client import (
     _retry_after,
     create_session,
     parse_provider_envelope,
     request_json,
 )
+from src.api.cookie_validation import check_cookie
 from src.api.redeem_exchange import exchange_cdkey, redeem_codes_for_region
-from src.api.redeem_fetch import fetch_all_uids, fetch_cdkeys
+from src.api.redeem_fetch import fetch_cdkeys
+from src.api.roles import fetch_all_uids
 from src.config import REDEEM_DELAY_SECONDS
 from src.models.account import Account
 from src.models.game import Game

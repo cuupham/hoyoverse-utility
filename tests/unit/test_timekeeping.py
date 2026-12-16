@@ -1,6 +1,6 @@
 """Tests grouped by their implementation owner."""
 
-from src.utils.timekeeping import current_hour, rpc_weekday
+from src.timekeeping import current_hour, rpc_weekday
 
 
 class TestUtils:

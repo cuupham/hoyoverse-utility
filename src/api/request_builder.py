@@ -13,16 +13,19 @@ from src.config import (
     RPC_SHOW_TRANSLATED,
     RPC_SYS_VERSION,
 )
-from src.constants import CHROME_VERSION, JSON_SEPARATORS, SEC_CH_UA
+from src.fingerprint import CHROME_VERSION, SEC_CH_UA
 from src.models.account import Account
 from src.models.game import Game, GameInfo
-from src.utils.timekeeping import current_hour, rpc_weekday
+from src.timekeeping import current_hour, rpc_weekday
+
+# Compact JSON for page-info and source-info request fields.
+_JSON_SEPARATORS = (",", ":")
 
 
 def generate_browser_headers() -> dict[str, str]:
     """Fixed Windows desktop Chrome profile matching the TLS target.
 
-    The version is locked to IMPERSONATE_TARGET (see src/constants.py):
+    The version is locked to IMPERSONATE_TARGET (see src/fingerprint.py):
     a random User-Agent over a chrome152 ClientHello would itself be a
     fingerprint mismatch, so this must never be randomized.
     """
@@ -31,7 +34,7 @@ def generate_browser_headers() -> dict[str, str]:
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
             f"(KHTML, like Gecko) Chrome/{CHROME_VERSION}.0.0.0 Safari/537.36"
         ),
-        # Exact brand list of the impersonation preset (constants.py).
+        # Exact brand list of the impersonation preset (fingerprint.py).
         "sec-ch-ua": SEC_CH_UA,
         "sec-ch-ua-mobile": "?0",
         "sec-ch-ua-platform": '"Windows"',
@@ -53,7 +56,7 @@ def build_page_info(
             "pageArrangement": "Hot" if page_name == PAGE_NAME_HOME_GAME else "",
             "gameId": game_info.game_id if game_info else "",
         },
-        separators=JSON_SEPARATORS,
+        separators=_JSON_SEPARATORS,
     )
 
 
@@ -68,7 +71,7 @@ def build_source_info(
             "sourceArrangement": "",
             "sourceGameId": "",
         },
-        separators=JSON_SEPARATORS,
+        separators=_JSON_SEPARATORS,
     )
 
 

@@ -1,11 +1,11 @@
-"""Tests cho display.py - nhãn check-in và dòng kết quả cho summary"""
+"""Tests cho labels.py - nhãn check-in và dòng kết quả cho summary"""
 
 from typing import get_args
 
 from src.config import CHECKIN_LABELS, STATUS_ERROR, VERDICT_FAILED, VERDICT_OK
+from src.labels import checkin_label, format_result_line
 from src.models.game import Game
 from src.models.results import CheckinStatus
-from src.utils.display import checkin_label, format_result_line
 
 
 def _result(status, **extra):
