@@ -340,7 +340,7 @@ async def request_json(
             last_error = SYSTEM_MESSAGES["ERR_TIMEOUT"]
             failure = {"success": False, "error": "timeout", "message": last_error}
 
-        except (aiohttp.ContentTypeError, json.JSONDecodeError):
+        except (aiohttp.ContentTypeError, json.JSONDecodeError, UnicodeDecodeError):
             return {
                 "success": False,
                 "error": "invalid_json",
@@ -453,6 +453,60 @@ class _CurlSession:
         return None
 
 
+class _AiohttpSession:
+    """Facade over aiohttp.ClientSession for the local-dev fallback.
+
+    request_json passes timeout as a (connect, total) tuple — the
+    curl_cffi/requests shape. aiohttp rejects a tuple, so the facade
+    translates it to ClientTimeout; without this every fallback
+    request died as a generic "unknown" error.
+    """
+
+    def __init__(self) -> None:
+        self._session = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(
+                limit=CONNECTOR_LIMIT,
+                limit_per_host=CONNECTOR_LIMIT_PER_HOST,
+            ),
+            cookie_jar=aiohttp.DummyCookieJar(),
+            timeout=aiohttp.ClientTimeout(
+                total=REQUEST_TIMEOUT_SECONDS,
+                connect=CONNECT_TIMEOUT_SECONDS,
+            ),
+        )
+
+    @property
+    def cookie_jar(self) -> aiohttp.abc.AbstractCookieJar:
+        return self._session.cookie_jar
+
+    def request(
+        self, method: str, url: str, **kwargs: Any
+    ) -> AbstractAsyncContextManager[HttpResponse]:
+        timeout = kwargs.get("timeout")
+        if isinstance(timeout, tuple):
+            connect, total = timeout
+            kwargs["timeout"] = aiohttp.ClientTimeout(total=total, connect=connect)
+        return cast(
+            AbstractAsyncContextManager[HttpResponse],
+            self._session.request(method, url, **kwargs),
+        )
+
+    async def __aenter__(self) -> "_AiohttpSession":
+        await self._session.__aenter__()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        await self._session.__aexit__(exc_type, exc, tb)
+
+    async def close(self) -> None:
+        await self._session.close()
+
+
 def create_session() -> ManagedHttpSession:
     """Chrome-impersonating session; loud aiohttp fallback for local dev.
 
@@ -469,20 +523,5 @@ def create_session() -> ManagedHttpSession:
             "requirements.txt for Chrome impersonation.",
             file=sys.stderr,
         )
-        # aiohttp's request() kwargs are narrower than the protocol's
-        # **kwargs: Any; request_json only passes shapes both accept.
-        return cast(
-            ManagedHttpSession,
-            aiohttp.ClientSession(
-                connector=aiohttp.TCPConnector(
-                    limit=CONNECTOR_LIMIT,
-                    limit_per_host=CONNECTOR_LIMIT_PER_HOST,
-                ),
-                cookie_jar=aiohttp.DummyCookieJar(),
-                timeout=aiohttp.ClientTimeout(
-                    total=REQUEST_TIMEOUT_SECONDS,
-                    connect=CONNECT_TIMEOUT_SECONDS,
-                ),
-            ),
-        )
+        return _AiohttpSession()
     return _CurlSession()

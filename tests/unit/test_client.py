@@ -282,3 +282,28 @@ class TestRequestAttemptValidation:
                 mock_session, "https://example.test", {}, max_attempts=max_attempts
             )
         mock_session.request.assert_not_called()
+
+
+class TestAiohttpFallback:
+    async def test_fallback_session_serves_request_json(self):
+        """Regression: request_json passes timeout as a (connect, total)
+        tuple, which aiohttp rejects — the fallback facade must
+        translate it, or every fallback request fails as "unknown"."""
+        from aiohttp import web
+        from aiohttp.test_utils import TestServer
+
+        from src.api.client import _AiohttpSession
+
+        async def handler(request):
+            return web.json_response({"retcode": 0, "data": {}})
+
+        app = web.Application()
+        app.router.add_get("/", handler)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            async with _AiohttpSession() as session:
+                result = await request_json(session, str(server.make_url("/")), {})
+            assert result["success"] is True
+        finally:
+            await server.close()

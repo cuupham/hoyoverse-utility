@@ -3,28 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
-    paths:
-      - 'src/**'
-      - 'scripts/**'
-      - 'tests/**'
-      - 'requirements.txt'
-      - 'requirements-dev.txt'
-      - 'pyproject.toml'
-      - '.github/workflows/**'
-      - '.github/dependabot.yml'
-      - 'accounts.meta.json.example'
   pull_request:
     branches: [main]
-    paths:
-      - 'src/**'
-      - 'scripts/**'
-      - 'tests/**'
-      - 'requirements.txt'
-      - 'requirements-dev.txt'
-      - 'pyproject.toml'
-      - '.github/workflows/**'
-      - '.github/dependabot.yml'
-      - 'accounts.meta.json.example'
 
 permissions:
   contents: read
