@@ -29,6 +29,25 @@ class TestBuildSummary:
         assert header.count("|") == row.count("|")
         assert "✅ Ngày 4" in row and "➖" in row and "❌" in row
 
+    def test_servers_shown_on_second_line_in_registry_order(self):
+        uids = {
+            "ACC_1": {
+                Game.GENSHIN: {"tw": "1", "asia": "2", "euro": "3"},
+                Game.STAR_RAIL: {},
+                Game.ZZZ: {"asia": "4"},
+            }
+        }
+        summary = build_summary(RESULTS, [], 1.0, account_uids=uids)
+        row = next(line for line in summary.splitlines() if line.startswith("| ACC_1"))
+        assert "✅ Ngày 4<br><sub>asia · euro · tw</sub>" in row
+        # No character on any server: no server line under the label.
+        assert "➖ Chưa tạo nhân vật |" in row
+        assert "❌ LỖI<br><sub>asia</sub>" in row
+
+    def test_no_server_line_without_uid_data(self):
+        summary = build_summary(RESULTS, [], 1.0)
+        assert "<sub>" not in summary
+
     def test_failures_are_listed(self):
         summary = build_summary(RESULTS, ["ACC_1 · boom"], 1.0)
         assert "- `ACC_1 · boom`" in summary
@@ -60,7 +79,7 @@ class TestBuildSummary:
 
     def test_checkin_only_header_marks_mode_and_has_no_redeem_section(self):
         summary = build_summary(RESULTS, [], 1.0, mode="checkin-only")
-        assert "checkin-only (không fetch/redeem)" in summary.splitlines()[0]
+        assert "checkin-only (không fetch code/redeem)" in summary.splitlines()[0]
         assert "| Account" in summary
         assert "### Redeem" not in summary
 

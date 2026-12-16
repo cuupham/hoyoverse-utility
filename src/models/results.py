@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypedDict, TypeVar
 
-from src.models.game import Game
+from src.models.game import REGIONS, Game
 
 if TYPE_CHECKING:
     from src.models.account import Account
@@ -58,7 +58,7 @@ class RedemptionData:
     """Usable redemption inputs and unrecovered fetch failures."""
 
     cdkeys: dict[Game, list[str]]
-    account_uids: dict[str, dict[Game, dict[str, str]]]
+    account_uids: AccountUids
     errors: list[str] = field(default_factory=list)
     # Per-game batch expiry (offline_at epoch) and OFF/expired skip
     # counts from guide/material; empty when unknown.
@@ -140,6 +140,20 @@ class RedeemResult(_ActionRequired, total=False):
 
 CheckinResults = dict[str, dict[Game, CheckinResult]]
 RedemptionResults = dict[str, dict[Game, dict[str, dict[str, RedeemResult]]]]
+# account -> game -> region_code -> uid, as fetched by fetch_all_uids.
+AccountUids = dict[str, dict[Game, dict[str, str]]]
+
+
+def region_codes(game: Game, uids_by_region: dict[str, str]) -> list[str]:
+    """Region codes an account has a character on, in registry order.
+
+    Check-in itself is per account/game (one sign covers every
+    character), so this list is display context for a check-in cell,
+    not a set of separate check-ins.
+    """
+    known = [code for code in REGIONS[game] if code in uids_by_region]
+    unknown = sorted(set(uids_by_region) - set(REGIONS[game]))
+    return known + unknown
 
 
 RedeemStatus = Literal[

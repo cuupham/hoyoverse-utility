@@ -27,11 +27,13 @@ from typing import Any
 
 from src.models.game import Game
 from src.models.results import (
+    AccountUids,
     CheckinResults,
     RedemptionResults,
     RunMode,
     iter_redeem_results,
     redeem_status,
+    region_codes,
 )
 from src.utils.sanitize import mask_sensitive
 from src.utils.timekeeping import format_iso_utc, parse_iso_utc
@@ -84,7 +86,7 @@ def build_run_result(
     accounts: list[dict[str, Any]],
     checkin_results: CheckinResults,
     redeem_results: RedemptionResults,
-    account_uids: dict[str, dict[Game, dict[str, str]]],
+    account_uids: AccountUids,
     failures: list[str],
     exit_code: int,
     mode: RunMode = "full",
@@ -109,6 +111,9 @@ def build_run_result(
             "account": account,
             "game": game.value.code,
             "game_name": game.value.name,
+            # Servers this one check-in covers (empty when the role
+            # fetch failed or found no character).
+            "regions": region_codes(game, account_uids.get(account, {}).get(game, {})),
             "status": result["status"],
             "day": result.get("day"),
             "success": bool(result.get("success")),
