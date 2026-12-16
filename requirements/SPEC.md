@@ -67,11 +67,12 @@ secrets:
   ACC_2: "<cookie_string_2>"
   ACC_3: "<cookie_string_3>"
   ACC_4: "<cookie_string_4>"
+  ACC_5: "<cookie_string_5>"
 ```
 
 ### 2.2. Workflow environment variables
 
-The [daily workflow](../.github/workflows/daily-check-in.yml) exposes ACC_1 through ACC_4 only to the CLI step. Store these as secrets in the `live` environment and restrict that environment to the default branch. Add a workflow mapping explicitly if more accounts are required in Actions. Local runs discover all nonempty ACC_* values.
+The [daily workflow](../.github/workflows/daily-check-in.yml) exposes ACC_1 through ACC_5 only to the CLI step. Store these as secrets in the `live` environment and restrict that environment to the default branch. Add a workflow mapping explicitly if more accounts are required in Actions. Local runs discover all nonempty ACC_* values.
 
 ### 2.3. Cookie Format
 
