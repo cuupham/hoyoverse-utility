@@ -56,6 +56,16 @@ class TestSessionCookieJar:
         jar.absorb(["ltoken_v2=; Path=/; Max-Age=0"], BBS)
         assert "ltoken_v2" not in jar.merge("ltoken_v2=old; ltuid_v2=1", BBS)
 
+    def test_deletion_scoped_to_its_own_host(self):
+        """Expiring a cookie on one host must not drop the same name
+        the jar holds for another host."""
+        jar = SessionCookieJar(now=lambda: 1000.0)
+        jar.absorb(["acw_tc=bbs; Path=/; Max-Age=3600"], BBS)
+        jar.absorb(["acw_tc=sg; Path=/; Max-Age=3600"], SG)
+        jar.absorb(["acw_tc=; Path=/; Max-Age=0"], BBS)
+        assert "acw_tc" not in jar.merge("ltoken_v2=t", BBS)
+        assert "acw_tc=sg" in jar.merge("ltoken_v2=t", SG)
+
     def test_foreign_domain_and_path_scope_ignored(self):
         jar = SessionCookieJar(now=lambda: 1000.0)
         jar.absorb(

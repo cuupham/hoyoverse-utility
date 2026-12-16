@@ -62,9 +62,11 @@ async def fetch_cdkeys(
         return ProviderResult.invalid([], SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"])
 
     def epoch(value: object) -> int | None:
+        # Bounded so a malformed payload (Infinity, year 99999) cannot
+        # crash int()/fromtimestamp downstream; treated as absent.
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None
-        return int(value) if value > 0 else None
+        return int(value) if 0 < value < 4102444800 else None  # before 2100
 
     # Expiry is judged against the payload's own server clock when it
     # carries one, so a skewed local clock cannot drop a live batch.

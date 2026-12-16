@@ -57,18 +57,21 @@ class SessionCookieJar:
             parsed = self._parse(raw, host)
             if parsed is None:
                 continue
-            name, entry = parsed
+            name, entry, domain, path = parsed
             if entry is None:  # deletion (Max-Age<=0 / past Expires)
-                for key in [k for k in self._entries if k[0] == name]:
-                    del self._entries[key]
-                self._deleted.add((name, host, "/"))
+                # Scoped to the deletion's own domain/path: expiring a
+                # cookie on one host/path must not drop the same name
+                # the jar holds for another.
+                self._entries.pop((name, domain, path), None)
+                self._deleted.add((name, domain, path))
             else:
                 key = (name, entry.domain, entry.path)
                 self._entries[key] = entry
                 self._deleted.discard(key)
-                self._deleted.discard((name, host, "/"))
 
-    def _parse(self, raw: str, host: str) -> tuple[str, _JarEntry | None] | None:
+    def _parse(
+        self, raw: str, host: str
+    ) -> tuple[str, _JarEntry | None, str, str] | None:
         segments = [s.strip() for s in (raw or "").split(";")]
         if not segments or "=" not in segments[0]:
             return None
@@ -98,7 +101,7 @@ class SessionCookieJar:
                 max_age = None
             if max_age is not None:
                 if max_age <= 0:
-                    return name, None
+                    return name, None, domain, path
                 expires_at = self._now() + max_age
         elif "expires" in attrs:
             try:
@@ -108,8 +111,8 @@ class SessionCookieJar:
             if when is not None:
                 expires_at = when.timestamp()
                 if expires_at <= self._now():
-                    return name, None
-        return name, _JarEntry(value, expires_at, domain, path)
+                    return name, None, domain, path
+        return name, _JarEntry(value, expires_at, domain, path), domain, path
 
     def merge(self, base_cookie_header: str, request_url: str) -> str:
         """Overlay live jar cookies on the copied secret cookie header.
@@ -134,8 +137,10 @@ class SessionCookieJar:
             if entry.expires_at is not None and entry.expires_at <= now:
                 del self._entries[key]
                 self._deleted.add(key)
-        for name, domain, _path in self._deleted:
-            if host == domain or host.endswith("." + domain):
+        for name, domain, deleted_path in self._deleted:
+            if (host == domain or host.endswith("." + domain)) and _path_matches(
+                path, deleted_path
+            ):
                 merged.pop(name, None)
         for (name, _domain, _path), entry in self._entries.items():
             if not (host == entry.domain or host.endswith("." + entry.domain)):
