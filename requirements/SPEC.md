@@ -89,7 +89,7 @@ mi18nLang=en-us; _HYVUUID=xxx; _MHYUUID=xxx; cookie_token_v2=xxx; account_mid_v2
 
 ## 3. GitHub Actions
 
-[The workflow manifest](../.github/workflows/daily-check-in.yml) owns pinned actions, secret allowlist, concurrency, Python version and execution command. It has no `schedule` trigger; an external scheduler calls `workflow_dispatch` at 04:45 UTC+7 (`mode=full`), may dispatch `mode=redeem-only` (no check-in) around a new-version livestream, and may dispatch `mode=checkin-only` (validate cookies + check-in only; no code/UID fetch, no redeem, remembered redeem-outcome state untouched). The run result JSON records the mode in `run.mode`; a `checkin-only` run has an empty `redeem` list and zero redeem summary counts. [The CI workflow](../.github/workflows/ci.yml) owns the Python 3.11/3.13 verification matrix. No copied YAML implementation is maintained here.
+[The workflow manifest](../.github/workflows/daily-check-in.yml) owns pinned actions, secret allowlist, concurrency, Python version and execution command. It has no `schedule` trigger; an external scheduler calls `workflow_dispatch` at 04:45 UTC+7 (`mode=full`), may dispatch `mode=redeem-only` (no check-in) around a new-version livestream, and may dispatch `mode=checkin-only` (validate cookies + check-in only; no code fetch, no redeem, remembered redeem-outcome state untouched; roles are read display-only so the summary can name the servers each check-in covers). The run result JSON records the mode in `run.mode`; a `checkin-only` run has an empty `redeem` list and zero redeem summary counts. [The CI workflow](../.github/workflows/ci.yml) owns the Python 3.11/3.13 verification matrix. No copied YAML implementation is maintained here.
 
 ## 4. Lưu ý quan trọng
 

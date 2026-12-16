@@ -40,7 +40,7 @@ The best-known helper in this niche (`y1ndan/genshin-impact-helper`) was removed
    3. Copy the full `Cookie:` header value
 3. **Set up the live environment.** In your fork, open *Settings* → *Environments* and create `live`. Under *Deployment branches and tags*, allow only the default branch (normally `main`). Add the cookie as an environment secret named `ACC_1`. Repeat with `ACC_2` through `ACC_4` for more accounts. If you previously added repository-level account secrets, remove those copies after verifying the environment secrets work.
 4. **Enable workflows:** GitHub disables workflows on a fresh fork. Open the *Actions* tab and click *I understand my workflows, go ahead and enable them*.
-5. **Run:** *Actions* → *Daily Check-in* → *Run workflow* on the default branch. The workflow has no built-in schedule: an external scheduler triggers it via `workflow_dispatch` at **04:45 (UTC+7)** each day with `mode=full` (check-in + redeem), and `mode=redeem-only` runs (only checks for and redeems new codes, no check-in) can be dispatched around a new-version livestream, while `mode=checkin-only` only validates cookies and checks in (no code/UID fetch, no redeem) (GitHub's own `schedule` trigger drifted by hours, so it was removed). To run it yourself, use *Run workflow* or call the `workflow_dispatch` API from your own cron.
+5. **Run:** *Actions* → *Daily Check-in* → *Run workflow* on the default branch. The workflow has no built-in schedule: an external scheduler triggers it via `workflow_dispatch` at **04:45 (UTC+7)** each day with `mode=full` (check-in + redeem), and `mode=redeem-only` runs (only checks for and redeems new codes, no check-in) can be dispatched around a new-version livestream, while `mode=checkin-only` only validates cookies and checks in (no code fetch, no redeem; roles are still read so the summary can name the servers each check-in covers) (GitHub's own `schedule` trigger drifted by hours, so it was removed). To run it yourself, use *Run workflow* or call the `workflow_dispatch` API from your own cron.
 6. **Check the report tables** in the run's job summary (and the `results/*.json` artifact) — done in seconds.
 
 > ⏰ A failed run emails you through GitHub's normal notifications, so leave *Settings → Notifications → Actions* on.
@@ -103,9 +103,13 @@ Only real errors go to the run log, as workflow error annotations.
 
 | Account | Genshin Impact | Honkai: Star Rail | Zenless Zone Zero |
 |---|---|---|---|
-| ACC_1 | ✅ Ngày 15 | ✅ Đã điểm danh | ✅ Đã điểm danh |
-| ACC_2 | ✅ Đã điểm danh | ✅ Đã điểm danh | ➖ Chưa tạo nhân vật |
+| ACC_1 | ✅ Ngày 15<br><sub>asia</sub> | ✅ Đã điểm danh<br><sub>asia</sub> | ✅ Đã điểm danh<br><sub>asia</sub> |
+| ACC_2 | ✅ Đã điểm danh<br><sub>asia</sub> | ✅ Đã điểm danh<br><sub>asia · euro · tw</sub> | ➖ Chưa tạo nhân vật |
 ```
+
+One check-in covers every character on the account, so the small line
+under a result names the servers it covers rather than separate
+check-ins.
 
 </details>
 
@@ -126,7 +130,8 @@ Only real errors go to the run log, as workflow error annotations.
   ],
   "checkin": [
     {"account": "ACC_2", "game": "gs", "game_name": "Genshin Impact",
-     "status": "already_claimed", "day": 6, "success": true}
+     "regions": ["asia"], "status": "already_claimed", "day": 6,
+     "success": true}
   ],
   "redeem": [],
   "failures": [],

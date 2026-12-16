@@ -7,7 +7,7 @@ on:
   # chỉ check/redeem code mới, không điểm danh lại — dùng cho lượt
   # check thêm quanh livestream phiên bản mới khi scheduler gọi.
   # mode=checkin-only chỉ validate cookie + điểm danh, không fetch
-  # code/UID và không redeem.
+  # code và không redeem (vẫn đọc role để summary hiện server).
   workflow_dispatch:
     inputs:
       mode:
