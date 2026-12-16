@@ -20,6 +20,7 @@ from src.models.account import Account
 from src.models.game import Game
 from src.models.results import (
     RUN_MODES,
+    AccountUids,
     AccountValidationResult,
     CheckinResult,
     CheckinResults,
@@ -131,6 +132,26 @@ async def _fetch_cdkeys_with_fallback(
     return dict(zip(Game, results, strict=True))
 
 
+async def fetch_account_uids(
+    session: HttpSession,
+    accounts: list[Account],
+) -> tuple[AccountUids, list[str]]:
+    """Fetch every account's game roles (one request per account).
+
+    Returns the UIDs by account/game/region plus one error line per
+    account whose fetch failed; successful accounts are kept either way.
+    """
+    results = await asyncio.gather(*(fetch_all_uids(session, acc) for acc in accounts))
+    account_uids: AccountUids = {}
+    errors = []
+    for account, result in zip(accounts, results, strict=True):
+        if result.success:
+            account_uids[account.name] = result.data
+        else:
+            errors.append(f"UIDs / {account.name}: {result.error}")
+    return account_uids, errors
+
+
 async def fetch_redemption_data(
     session: HttpSession,
     accounts: list[Account],
@@ -142,22 +163,16 @@ async def fetch_redemption_data(
     # CDKeys: per-game fallback; UID discovery remains account-wide.
     # UIDs: per-account → fetch song song
     # Hai nhóm chạy đồng thời để không mất parallelism.
-    cdkeys, uids_results = await asyncio.gather(
+    cdkeys, (account_uids, uid_errors) = await asyncio.gather(
         _fetch_cdkeys_with_fallback(session, accounts),
-        asyncio.gather(*(fetch_all_uids(session, acc) for acc in accounts)),
+        fetch_account_uids(session, accounts),
     )
 
     errors = [
         f"CDKeys / {game.value.name}: {result.error}"
         for game, result in cdkeys.items()
         if not result.success
-    ]
-    account_uids = {}
-    for account, result in zip(accounts, uids_results, strict=True):
-        if result.success:
-            account_uids[account.name] = result.data
-        else:
-            errors.append(f"UIDs / {account.name}: {result.error}")
+    ] + uid_errors
     return RedemptionData(
         {game: result.data for game, result in cdkeys.items() if result.success},
         account_uids,
@@ -177,7 +192,7 @@ async def run_redeem_for_all(
     session: HttpSession,
     accounts: list[Account],
     cdkeys: dict[Game, list[str]],
-    account_uids: dict[str, dict[Game, dict[str, str]]],
+    account_uids: AccountUids,
     known_failures: KnownFailuresStore | None = None,
 ) -> RedemptionResults:
     """Thực thi redeem cho các accounts có UID."""
@@ -274,7 +289,8 @@ def parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="full (default): check-in + redeem; redeem-only: validate "
         "cookies, fetch codes/UIDs and redeem new codes without check-in; "
         "checkin-only: validate cookies and check in only, without "
-        "fetching codes/UIDs or redeeming",
+        "fetching codes or redeeming (roles are still read so the "
+        "summary can name the servers each check-in covers)",
     )
     return parser.parse_args(argv)
 
@@ -341,9 +357,12 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     """Main flow.
 
     ``--mode redeem-only`` skips check-in entirely; ``--mode
-    checkin-only`` only validates cookies and checks in — it never
-    fetches codes/UIDs, never redeems and never touches the remembered
-    redeem-outcome state.
+    checkin-only`` validates cookies and checks in — it never fetches
+    codes, never redeems and never touches the remembered
+    redeem-outcome state. It still reads each account's game roles
+    (one request per account, display-only: a failed read just leaves
+    the servers off that account's summary cells) so the summary can
+    name the servers each check-in covers.
     """
     mode: RunMode = (
         getattr(cli_args, "mode", "full") if cli_args is not None else "full"
@@ -396,7 +415,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     cdkeys: dict[Game, list[str]] = {game: [] for game in Game}
     batch_offline_at: dict[Game, int | None] = {}
     skipped_inactive: dict[Game, int] = {}
-    account_uids: dict[str, dict[Game, dict[str, str]]] = {}
+    account_uids: AccountUids = {}
     validation_masks: dict[str, str | None] = {}
     valid_names: set[str] = set()
 
@@ -420,8 +439,14 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
             sys.exit(1)
 
         if mode == "checkin-only":
-            # Validate + check-in only: no code/UID fetch, no redeem.
-            checkin_results = await run_checkin(session, valid_accounts)
+            # Validate + check-in, no code fetch, no redeem. Roles are
+            # read alongside purely so the summary/result can name the
+            # servers each check-in covers; a failed read is not a run
+            # failure and never blocks the check-in itself.
+            checkin_results, (account_uids, _uid_errors) = await asyncio.gather(
+                run_checkin(session, valid_accounts),
+                fetch_account_uids(session, valid_accounts),
+            )
             failures += _checkin_failures(checkin_results)
         else:
             if mode == "redeem-only":
@@ -503,6 +528,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         mode=mode,
         batch_offline_at=batch_offline_at,
         skipped_inactive=skipped_inactive,
+        account_uids=account_uids,
     )
     if exit_code:
         sys.exit(1)

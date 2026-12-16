@@ -33,7 +33,7 @@ Models do not import HTTP builders or generate requests. `GameInfo` holds provid
 
 1. Read nonempty ACC_* values and parse accounts. Invalid configuration remains a run failure; healthy accounts can continue.
 2. Validate cookies concurrently. Credential invalidity and validation outages have separate statuses. If no account is usable, exit with code 1 after session cleanup.
-3. Run check-in and redemption-data fetching concurrently (`--mode full`, the default). With `--mode redeem-only` (evening run), skip check-in and only fetch redemption data. With `--mode checkin-only`, only check in: no code/UID fetch, no redeem, and the remembered redeem-outcome state is neither loaded nor saved.
+3. Run check-in and redemption-data fetching concurrently (`--mode full`, the default). With `--mode redeem-only` (evening run), skip check-in and only fetch redemption data. With `--mode checkin-only`, only check in: no code fetch, no redeem, and the remembered redeem-outcome state is neither loaded nor saved; roles are still read (display-only, a failed read is not a run failure) so the summary and result JSON can name the servers each check-in covers.
 4. Redeem available codes for accounts with UIDs in matching games (skipped in `checkin-only` mode).
 5. Write the per-run result JSON and job summary from the structured results.
 6. Close the shared session, then return exit 0 or exit 1 according to the [error policy](error_codes.md).

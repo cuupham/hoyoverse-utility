@@ -222,15 +222,16 @@ class TestMainExitPaths:
         assert result["run"]["exit_code"] == 0
         assert result["checkin"] == []
 
-    async def test_checkin_only_mode_skips_fetch_and_redeem(
+    async def test_checkin_only_mode_skips_code_fetch_and_redeem(
         self, mock_account, valid_cookie, tmp_path
     ):
-        """checkin-only: validate + check-in only — no code fetch, no
-        UID fetch, no redeem, redeem-outcome state untouched."""
+        """checkin-only: validate + check-in — no code fetch, no redeem,
+        redeem-outcome state untouched. Roles are read display-only so
+        the result can name the servers each check-in covers."""
         session = AsyncMock()
         session.__aenter__.return_value = session
         checkin_results = {
-            "ACC_1": {
+            "TEST_ACC": {
                 game: {
                     "success": True,
                     "status": "claimed",
@@ -252,7 +253,18 @@ class TestMainExitPaths:
             ) as checkin,
             patch("src.main.fetch_redemption_data", new=AsyncMock()) as fetch_data,
             patch("src.main.fetch_cdkeys", new=AsyncMock()) as fetch_codes,
-            patch("src.main.fetch_all_uids", new=AsyncMock()) as fetch_uids,
+            patch(
+                "src.main.fetch_all_uids",
+                new=AsyncMock(
+                    return_value=ProviderResult(
+                        {
+                            Game.GENSHIN: {"asia": "1"},
+                            Game.STAR_RAIL: {"tw": "2", "asia": "3", "euro": "4"},
+                            Game.ZZZ: {},
+                        }
+                    )
+                ),
+            ) as fetch_uids,
             patch("src.main.run_redeem_for_all", new=AsyncMock()) as redeem_all,
             patch("src.main.run_redeem_for_account", new=AsyncMock()) as redeem_one,
             patch("src.main.KnownFailuresStore") as store,
@@ -264,7 +276,7 @@ class TestMainExitPaths:
         checkin.assert_awaited_once()
         fetch_data.assert_not_awaited()
         fetch_codes.assert_not_awaited()
-        fetch_uids.assert_not_awaited()
+        fetch_uids.assert_awaited_once()
         redeem_all.assert_not_awaited()
         redeem_one.assert_not_awaited()
         store.assert_not_called()
@@ -274,6 +286,12 @@ class TestMainExitPaths:
         assert result["run"]["mode"] == "checkin-only"
         assert result["run"]["exit_code"] == 0
         assert len(result["checkin"]) == len(Game)
+        regions = {entry["game"]: entry["regions"] for entry in result["checkin"]}
+        assert regions == {
+            "gs": ["asia"],
+            "sr": ["asia", "euro", "tw"],
+            "zzz": [],
+        }
         assert result["redeem"] == []
         assert result["summary"]["checkin_ok"] == len(Game)
         assert result["summary"]["redeem_ok"] == 0
@@ -307,6 +325,14 @@ class TestMainExitPaths:
                 "src.main.run_checkin", new=AsyncMock(return_value=checkin_results)
             ) as checkin,
             patch("src.main.fetch_redemption_data", new=AsyncMock()) as fetch_data,
+            patch(
+                "src.main.fetch_all_uids",
+                new=AsyncMock(
+                    return_value=ProviderResult(
+                        {game: {} for game in Game}, error="timeout"
+                    )
+                ),
+            ),
             patch("src.main.run_redeem_for_all", new=AsyncMock()) as redeem_all,
             pytest.raises(SystemExit, match="1"),
         ):

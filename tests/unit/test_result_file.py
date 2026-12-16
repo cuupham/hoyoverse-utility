@@ -99,6 +99,12 @@ class TestBuildRunResult:
             "redeem_skipped_inactive": 0,
         }
 
+    def test_checkin_entries_name_the_servers_covered(self):
+        data = _data()
+        by_game = {entry["game"]: entry for entry in data["checkin"]}
+        assert by_game["gs"]["regions"] == ["asia"]
+        assert by_game["sr"]["regions"] == []
+
     def test_redeem_statuses_and_uid(self):
         data = _data()
         statuses = [entry["status"] for entry in data["redeem"]]

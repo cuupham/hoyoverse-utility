@@ -9,12 +9,15 @@ from datetime import datetime
 from src.config import SYSTEM_MESSAGES, VERDICT_FAILED, VERDICT_OK
 from src.models.game import Game
 from src.models.results import (
+    AccountUids,
+    CheckinResult,
     CheckinResults,
     RedeemResult,
     RedemptionResults,
     RunMode,
     iter_redeem_results,
     redeem_status,
+    region_codes,
 )
 from src.utils.display import checkin_label, format_result_line
 from src.utils.sanitize import mask_sensitive, redact_sensitive
@@ -39,6 +42,19 @@ def _code_span(text: str) -> str:
 def _cell(text: str) -> str:
     """One table cell: provider text must not break the table layout."""
     return text.replace("|", "/").replace("\n", " ").replace("\r", " ")
+
+
+def _checkin_cell(result: CheckinResult, regions: list[str]) -> str:
+    """Check-in cell with the servers it covers on a smaller second line.
+
+    One sign covers every character on the account, so the servers are
+    context for the single result, not separate results.
+    """
+    label = checkin_label(result, markdown=True)
+    if not regions:
+        return label
+    servers = " · ".join(_cell(region) for region in regions)
+    return f"{label}<br><sub>{servers}</sub>"
 
 
 def _redeem_status_label(result: RedeemResult, code: str) -> str:
@@ -122,6 +138,7 @@ def build_summary(
     mode: RunMode = "full",
     batch_offline_at: dict[Game, int | None] | None = None,
     skipped_inactive: dict[Game, int] | None = None,
+    account_uids: AccountUids | None = None,
 ) -> str:
     if mode == "redeem-only":
         verdict = VERDICT_FAILED if failures else VERDICT_OK
@@ -133,7 +150,7 @@ def build_summary(
     elif mode == "checkin-only":
         header = (
             f"{format_result_line(checkin_results, failures, seconds)}"
-            " · checkin-only (không fetch/redeem)"
+            " · checkin-only (không fetch code/redeem)"
         )
         lines = [f"### {header}", ""]
     else:
@@ -145,7 +162,16 @@ def build_summary(
         ]
         lines += [
             f"| {account} | "
-            + " | ".join(checkin_label(results[game], markdown=True) for game in Game)
+            + " | ".join(
+                _checkin_cell(
+                    results[game],
+                    region_codes(
+                        game,
+                        (account_uids or {}).get(account, {}).get(game, {}),
+                    ),
+                )
+                for game in Game
+            )
             + " |"
             for account, results in checkin_results.items()
         ]
@@ -180,6 +206,7 @@ def write_job_summary(
     mode: RunMode = "full",
     batch_offline_at: dict[Game, int | None] | None = None,
     skipped_inactive: dict[Game, int] | None = None,
+    account_uids: AccountUids | None = None,
 ) -> None:
     path = os.environ.get(SUMMARY_PATH_ENV)
     if not path:
@@ -196,6 +223,7 @@ def write_job_summary(
                     mode,
                     batch_offline_at=batch_offline_at,
                     skipped_inactive=skipped_inactive,
+                    account_uids=account_uids,
                 )
             )
     except OSError:
