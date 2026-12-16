@@ -1,13 +1,13 @@
 name: Daily Check-in
 
 on:
-  # Không dùng schedule của GitHub Actions (thường trễ nhiều giờ).
-  # Scheduler bên ngoài (Bé Mít) gọi workflow_dispatch lúc 4:45 sáng
-  # giờ Việt Nam (mode=full: điểm danh + redeem). mode=redeem-only
-  # chỉ check/redeem code mới, không điểm danh lại — dùng cho lượt
-  # check thêm quanh livestream phiên bản mới khi scheduler gọi.
-  # mode=checkin-only chỉ validate cookie + điểm danh, không fetch
-  # code và không redeem (vẫn đọc role để summary hiện server).
+  # No built-in schedule: GitHub's schedule trigger can start hours
+  # late, so runs are dispatched manually or by an external scheduler.
+  # Forks may add their own schedule trigger; scheduled runs use
+  # mode=full. mode=redeem-only only checks/redeems new codes (extra
+  # run around a new-version livestream); mode=checkin-only only
+  # validates cookies and checks in, without fetching codes or
+  # redeeming (roles are still read so the summary can name servers).
   workflow_dispatch:
     inputs:
       mode:
@@ -72,7 +72,7 @@ jobs:
           ACC_2: ${{ secrets.ACC_2 }}
           ACC_3: ${{ secrets.ACC_3 }}
           ACC_4: ${{ secrets.ACC_4 }}
-          MODE: ${{ inputs.mode }}
+          MODE: ${{ inputs.mode || 'full' }}
         run: python -m src.main --mode "$MODE"
 
       - name: Save known redeem outcomes

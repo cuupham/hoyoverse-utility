@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in improving **hoyoverse-utility**! This guide is deliberately short — please read it before opening an issue or PR.
+Thanks for your interest in improving **hoyoverse-utility**! This guide is deliberately short — please read it before opening an issue or PR. Participation is covered by the [Code of Conduct](.github/CODE_OF_CONDUCT.md); security issues go through [SECURITY.md](.github/SECURITY.md), not public issues.
 
 ## ⚠️ First, a boundary
 
@@ -16,6 +16,8 @@ Contributions that are **not** welcome: new automation features that increase To
 ## Local setup
 
 Full instructions live in the [README](README.md#local-development) — they must work on first try; if they don't, that's a bug worth reporting.
+
+Python 3.11+ is required (CI verifies 3.11 and 3.13).
 
 ```bash
 python -m venv .venv
@@ -35,6 +37,16 @@ Live API-health tests additionally need real cookies — set `ACC_1` in your env
 - Keep modules small and focused. Game metadata belongs in `src/games.json` (validated by `src/models/game.py`), shared results in `src/models/results.py`, request construction in `src/api/request_builder.py`, and settings/messages in `src/config.py`.
 - Runtime dependency pins belong only in `requirements.txt`; `requirements-dev.txt` references that file.
 - Keep provider wire keys and ACC_* names stable; internal names use snake_case. Tests should describe the behavior they assert, not coverage targets or historical audit labels.
+
+## Adding a game
+
+All game metadata lives in one data file, [`src/games.json`](src/games.json) — identifiers (`code`, `game_id`, `act_id`, `game_biz`, `sign_game`), the three endpoint URLs, the region map, and the sign variant (`sign_lang_in_query`: Genshin sends `lang` in the query string, Star Rail/ZZZ send it in the body).
+
+1. Add one entry to `src/games.json` (copy an existing entry; every field is required except `page_type` and `sign_lang_in_query`).
+2. Add one member line to the `Game` enum in [`src/models/game.py`](src/models/game.py) — mypy strict needs members it can see, so the enum itself is not built dynamically. No other `src/` change is needed.
+3. Add a case to `tests/unit/test_game_registry.py` for the new game.
+
+Removing a game is the reverse: delete its JSON entry and its enum member. A bad entry fails at import with the game and field named. This only covers games that share the same check-in/sign/redeem API shape; a different sign flow needs code in `src/api/request_builder.py` / the API adapters, not just a JSON entry.
 
 ## Pull requests
 
