@@ -30,4 +30,4 @@ Out of scope:
 
 ## Supported versions
 
-Only the latest commit on `main` is supported — this project tracks live HoYoLAB APIs that change without notice. Tagged releases are snapshots for reference; fixes land on `main` first.
+Only the latest commit on `main` is supported — this project tracks live HoYoLAB APIs that change without notice, and fixes land on `main`.
