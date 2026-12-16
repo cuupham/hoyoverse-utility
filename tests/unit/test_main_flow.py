@@ -267,7 +267,7 @@ class TestMainExitPaths:
             ) as fetch_uids,
             patch("src.main.run_redeem_for_all", new=AsyncMock()) as redeem_all,
             patch("src.main.run_redeem_for_account", new=AsyncMock()) as redeem_one,
-            patch("src.main.KnownFailuresStore") as store,
+            patch("src.main.KnownOutcomesStore") as store,
         ):
             await main_module.main(
                 main_module.parse_cli_args(["--mode", "checkin-only"])
@@ -438,9 +438,9 @@ class TestMainExitPaths:
         'absent': the pre-seeded entry survives the run untouched."""
         import json as json_module
 
-        from src.utils.known_failures import KnownFailuresStore
+        from src.known_outcomes import KnownOutcomesStore
 
-        store = KnownFailuresStore(tmp_path / "state" / "known.json")
+        store = KnownOutcomesStore(tmp_path / "state" / "known.json")
         store.record(
             "ACC_1",
             Game.GENSHIN,
@@ -773,7 +773,7 @@ class TestFailureCollection:
             "ACC_1 · Genshin Impact · tw · ***EAD · [-100] login",
         ]
 
-    def test_skipped_known_failures_do_not_fail_run(self):
+    def test_skipped_known_outcomes_do_not_fail_run(self):
         results = {
             "ACC_1": {
                 Game.GENSHIN: {

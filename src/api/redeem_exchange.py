@@ -17,11 +17,11 @@ from src.config import (
     REDEEM_MAX_COOLDOWN_SECONDS,
     SYSTEM_MESSAGES,
 )
+from src.known_outcomes import KnownOutcomesStore
 from src.models.account import Account
 from src.models.game import REGIONS, Game
 from src.models.results import ErrorKind, RedeemResult
-from src.utils.known_failures import KnownFailuresStore
-from src.utils.timekeeping import unix_ms
+from src.timekeeping import unix_ms
 
 # Redeem errors where the code may still have been consumed, so the
 # outcome is unknown rather than failed. Deliberately narrower than
@@ -146,7 +146,7 @@ async def redeem_codes_for_region(
     uid: str,
     codes: list[str],
     cooldown: RedeemCooldown | None = None,
-    known_failures: KnownFailuresStore | None = None,
+    known_outcomes: KnownOutcomesStore | None = None,
 ) -> dict[str, RedeemResult]:
     """Attempt every code in a region, sequentially and with the configured delay.
 
@@ -154,7 +154,7 @@ async def redeem_codes_for_region(
     remaining provider-advised cooldown, whichever is longer; the
     first attempted code of a region still honours a cooldown left
     over from an earlier region. A code already redeemed successfully
-    (``skipped_already_redeemed``) or in the known-failure list
+    (``skipped_already_redeemed``) or in the known-outcome list
     (``skipped_known_failure``) is skipped without calling the
     provider and without the delay, so callers can tell skips apart
     from a fresh success and from a fresh failure.
@@ -164,7 +164,7 @@ async def redeem_codes_for_region(
     attempted = 0
 
     for code in codes:
-        if known_failures is not None and known_failures.lookup_success(
+        if known_outcomes is not None and known_outcomes.lookup_success(
             account.name, game, region_code, code
         ):
             results[code] = RedeemResult(
@@ -174,8 +174,8 @@ async def redeem_codes_for_region(
             )
             continue
         known_entry = (
-            known_failures.lookup_entry(account.name, game, region_code, code)
-            if known_failures is not None
+            known_outcomes.lookup_entry(account.name, game, region_code, code)
+            if known_outcomes is not None
             else None
         )
         # lookup_entry only returns validated entries, but read the
@@ -219,7 +219,7 @@ async def _redeem_game_for_account(
     codes: list[str],
     game_uids: dict[str, str],
     cooldown: RedeemCooldown | None = None,
-    known_failures: KnownFailuresStore | None = None,
+    known_outcomes: KnownOutcomesStore | None = None,
 ) -> dict[str, dict[str, RedeemResult]]:
     """Redeem codes cho 1 game với tất cả regions.
 
@@ -238,7 +238,7 @@ async def _redeem_game_for_account(
             uid,
             codes,
             cooldown=shared,
-            known_failures=known_failures,
+            known_outcomes=known_outcomes,
         )
         game_results[region] = region_result
 
@@ -250,7 +250,7 @@ async def run_redeem_for_account(
     account: Account,
     cdkeys: dict[Game, list[str]],
     uids: dict[Game, dict[str, str]],
-    known_failures: KnownFailuresStore | None = None,
+    known_outcomes: KnownOutcomesStore | None = None,
 ) -> dict[Game, dict[str, dict[str, RedeemResult]]]:
     """Chạy redeem cho 1 account với tất cả games/regions.
 
@@ -277,7 +277,7 @@ async def run_redeem_for_account(
             codes,
             game_uids,
             cooldown,
-            known_failures=known_failures,
+            known_outcomes=known_outcomes,
         )
         for game, codes, game_uids in games_to_redeem
     ]

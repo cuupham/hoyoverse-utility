@@ -78,7 +78,7 @@ class TestApiClient:
         cookies can never cross accounts; the aiohttp fallback keeps
         DummyCookieJar for the same reason.
         """
-        from src.constants import IMPERSONATE_TARGET
+        from src.fingerprint import IMPERSONATE_TARGET
 
         session = create_session()
         if hasattr(session, "impersonate"):

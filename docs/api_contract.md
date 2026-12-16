@@ -10,7 +10,7 @@ This document describes the client's current executable contract, not a publishe
 - [client.py](../src/api/client.py): request_json HTTP/JSON transport and parse_provider_envelope provider validation.
 - [results.py](../src/models/results.py): typed transport/provider/application outcomes.
 
-Endpoint URLs and headers are linked to their source owner rather than copied into parallel implementations here. The browser profile is the version-locked Chrome/Windows/desktop fingerprint in [src/constants.py](../src/constants.py) (impersonation target, User-Agent and client hints move together; CI warns when a newer Windows target exists). Client hints and RPC system version describe that same profile. Time headers use the configured timezone via [timekeeping.py](../src/utils/timekeeping.py).
+Endpoint URLs and headers are linked to their source owner rather than copied into parallel implementations here. The browser profile is the version-locked Chrome/Windows/desktop fingerprint in [src/fingerprint.py](../src/fingerprint.py) (impersonation target, User-Agent and client hints move together; CI warns when a newer Windows target exists). Client hints and RPC system version describe that same profile. Time headers use the configured timezone via [timekeeping.py](../src/timekeeping.py).
 
 ## Provider envelope
 

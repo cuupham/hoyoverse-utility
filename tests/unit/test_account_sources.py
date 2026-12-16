@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.utils.environment import (
+from src.account_sources import (
     DotEnvAccountSource,
     EnvAccountSource,
     account_sort_key,

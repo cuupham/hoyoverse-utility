@@ -1,6 +1,6 @@
 """Warn (never fail) when curl_cffi ships a newer Windows Chrome target.
 
-Why: the impersonation target is pinned (src.constants.IMPERSONATE_TARGET)
+Why: the impersonation target is pinned (src.fingerprint.IMPERSONATE_TARGET)
 and must stay in sync with User-Agent/sec-ch-ua. Newer library
 targets are not automatically suitable -- some presets are macOS
 (e.g. chrome150/chrome154) while this client declares Windows.
@@ -12,7 +12,7 @@ target exists. Exit code is always 0 unless curl_cffi is missing,
 which CI already treats as fatal in the install step.
 
 Run in CI after installing requirements.txt; see
-requirements/architecture.md "Chrome fingerprint upgrades" for the
+docs/architecture.md "Chrome fingerprint upgrades" for the
 human procedure.
 """
 
@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from src.constants import CHROME_VERSION, IMPERSONATE_TARGET
+from src.fingerprint import CHROME_VERSION, IMPERSONATE_TARGET
 
 _DESKTOP_CHROME = re.compile(r"^chrome(\d+)$")
 
@@ -109,7 +109,7 @@ def main() -> int:
         print(
             f"::warning::curl_cffi supports newer Windows Chrome "
             f"target(s) {windows} (current {IMPERSONATE_TARGET}). "
-            f"Follow requirements/architecture.md 'Chrome "
+            f"Follow docs/architecture.md 'Chrome "
             f"fingerprint upgrades': bump "
             f"IMPERSONATE_TARGET/CHROME_VERSION/SEC_CH_UA "
             f"together, run tests, probe after merge. "

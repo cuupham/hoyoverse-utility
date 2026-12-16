@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from src.api.redeem_fetch import fetch_all_uids
+from src.api.roles import fetch_all_uids
 from src.models.game import Game
 
 
@@ -28,9 +28,7 @@ class TestFetchAllUids:
                 "game_uid": "1316327131",
             },
         ]
-        with patch(
-            "src.api.redeem_fetch.request_json", return_value=_api_result(roles)
-        ):
+        with patch("src.api.roles.request_json", return_value=_api_result(roles)):
             result = await fetch_all_uids(mock_session, mock_account)
 
         assert result.data[Game.STAR_RAIL] == {"asia": "841565230"}
@@ -44,9 +42,7 @@ class TestFetchAllUids:
             {"game_biz": "hk4e_global", "region": "os_usa", "game_uid": "600000001"},
             {"game_biz": "hk4e_global", "region": "os_euro", "game_uid": "700000001"},
         ]
-        with patch(
-            "src.api.redeem_fetch.request_json", return_value=_api_result(roles)
-        ):
+        with patch("src.api.roles.request_json", return_value=_api_result(roles)):
             result = await fetch_all_uids(mock_session, mock_account)
 
         assert result.data[Game.GENSHIN] == {
@@ -58,7 +54,7 @@ class TestFetchAllUids:
     async def test_makes_single_api_call(self, mock_session, mock_account):
         """Tối ưu cốt lõi: CHỈ 1 request (trước đây 12)."""
         with patch(
-            "src.api.redeem_fetch.request_json", return_value=_api_result([])
+            "src.api.roles.request_json", return_value=_api_result([])
         ) as mock_call:
             await fetch_all_uids(mock_session, mock_account)
 
@@ -77,9 +73,7 @@ class TestFetchAllUids:
                 "game_uid": "841565230",
             },
         ]
-        with patch(
-            "src.api.redeem_fetch.request_json", return_value=_api_result(roles)
-        ):
+        with patch("src.api.roles.request_json", return_value=_api_result(roles)):
             result = await fetch_all_uids(mock_session, mock_account)
 
         assert result.data[Game.STAR_RAIL] == {"asia": "841565230"}
@@ -96,9 +90,7 @@ class TestFetchAllUids:
                 "game_uid": "999999999",
             },
         ]
-        with patch(
-            "src.api.redeem_fetch.request_json", return_value=_api_result(roles)
-        ):
+        with patch("src.api.roles.request_json", return_value=_api_result(roles)):
             result = await fetch_all_uids(mock_session, mock_account)
 
         assert all(uids == {} for uids in result.data.values())
@@ -110,9 +102,7 @@ class TestFetchAllUids:
         roles = [
             {"game_biz": "hkrpg_global", "region": "prod_official_asia"},
         ]
-        with patch(
-            "src.api.redeem_fetch.request_json", return_value=_api_result(roles)
-        ):
+        with patch("src.api.roles.request_json", return_value=_api_result(roles)):
             result = await fetch_all_uids(mock_session, mock_account)
 
         assert result.data[Game.STAR_RAIL] == {}
@@ -120,7 +110,7 @@ class TestFetchAllUids:
 
     async def test_empty_list_no_characters(self, mock_session, mock_account):
         """List rỗng (account chưa tạo nhân vật game nào) → tất cả rỗng."""
-        with patch("src.api.redeem_fetch.request_json", return_value=_api_result([])):
+        with patch("src.api.roles.request_json", return_value=_api_result([])):
             result = await fetch_all_uids(mock_session, mock_account)
 
         assert all(uids == {} for uids in result.data.values())
@@ -129,7 +119,7 @@ class TestFetchAllUids:
     async def test_api_failure_returns_typed_error(self, mock_session, mock_account):
         """Transport failure remains an error even though its data mapping is empty."""
         with patch(
-            "src.api.redeem_fetch.request_json",
+            "src.api.roles.request_json",
             return_value={"success": False, "message": "timeout"},
         ):
             result = await fetch_all_uids(mock_session, mock_account)
@@ -143,7 +133,7 @@ class TestFetchAllUids:
     ):
         """Nonzero retcode preserves the provider error and numeric code."""
         bad = {"success": True, "data": {"retcode": -100, "message": "Please login"}}
-        with patch("src.api.redeem_fetch.request_json", return_value=bad):
+        with patch("src.api.roles.request_json", return_value=bad):
             result = await fetch_all_uids(mock_session, mock_account)
 
         assert all(uids == {} for uids in result.data.values())

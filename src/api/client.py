@@ -3,7 +3,7 @@
 Transport: curl_cffi impersonating a real Chrome (TLS ClientHello
 JA3/JA4 + HTTP/2 fingerprint), pinned in requirements.txt, with the
 User-Agent/sec-ch-ua version locked to the same Chrome release (see
-src/constants.py). If curl_cffi is unavailable the client falls back
+src/fingerprint.py). If curl_cffi is unavailable the client falls back
 to aiohttp with a loud stderr warning -- that path has a Python TLS
 fingerprint and HTTP/1.1, so it is for local development only; the
 GitHub workflow installs the pinned dependency and fails fast if it
@@ -37,10 +37,10 @@ from src.config import (
     SEMAPHORE_LIMIT,
     SYSTEM_MESSAGES,
 )
-from src.constants import IMPERSONATE_TARGET
+from src.cookie_jar import SessionCookieJar
+from src.fingerprint import IMPERSONATE_TARGET
 from src.models.results import HttpCallResult, ProviderResult
-from src.utils.cookie_jar import SessionCookieJar
-from src.utils.sanitize import sanitize_remote_text
+from src.sanitize import sanitize_remote_text
 
 
 class HttpResponse(Protocol):

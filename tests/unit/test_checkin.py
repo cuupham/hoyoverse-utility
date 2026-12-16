@@ -5,11 +5,11 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from src.api.checkin import (
-    check_cookie,
     do_checkin,
     get_checkin_info,
     run_checkin_for_account,
 )
+from src.api.cookie_validation import check_cookie
 from src.models.game import Game
 
 
@@ -20,7 +20,7 @@ class TestCheckCookie:
         self, mock_session, mock_account, mock_check_cookie_success
     ):
         """Test cookie hợp lệ"""
-        with patch("src.api.checkin.request_json") as mock_api:
+        with patch("src.api.cookie_validation.request_json") as mock_api:
             mock_api.return_value = mock_check_cookie_success
 
             result = await check_cookie(mock_session, mock_account)
@@ -33,7 +33,7 @@ class TestCheckCookie:
         self, mock_session, mock_account, mock_check_cookie_invalid
     ):
         """Test cookie hết hạn"""
-        with patch("src.api.checkin.request_json") as mock_api:
+        with patch("src.api.cookie_validation.request_json") as mock_api:
             mock_api.return_value = mock_check_cookie_invalid
 
             result = await check_cookie(mock_session, mock_account)
@@ -167,7 +167,7 @@ class TestCheckinFailPaths:
     async def test_check_cookie_api_failure(self, mock_session, mock_account):
         """check_cookie khi API call fail"""
         with patch(
-            "src.api.checkin.request_json",
+            "src.api.cookie_validation.request_json",
             return_value={"success": False, "message": "timeout"},
         ):
             result = await check_cookie(mock_session, mock_account)

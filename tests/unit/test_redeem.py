@@ -193,9 +193,9 @@ class TestRedeemCodesForRegion:
         """A code in the known-failure list is not sent to the provider."""
         from datetime import datetime
 
-        from src.utils.known_failures import KnownFailuresStore
+        from src.known_outcomes import KnownOutcomesStore
 
-        store = KnownFailuresStore(tmp_path / "known.json")
+        store = KnownOutcomesStore(tmp_path / "known.json")
         store.record(
             "TEST_ACC",
             Game.GENSHIN,
@@ -216,7 +216,7 @@ class TestRedeemCodesForRegion:
                 "asia",
                 "800000001",
                 ["USED", "FRESH"],
-                known_failures=store,
+                known_outcomes=store,
             )
 
         assert mock_exchange.call_count == 1  # only FRESH
@@ -230,9 +230,9 @@ class TestRedeemCodesForRegion:
     ):
         """A code redeemed successfully in an earlier run is skipped;
         the fresh code after it is the first attempt, so no delay."""
-        from src.utils.known_failures import KnownFailuresStore
+        from src.known_outcomes import KnownOutcomesStore
 
-        store = KnownFailuresStore(tmp_path / "known.json")
+        store = KnownOutcomesStore(tmp_path / "known.json")
         store.record_success("TEST_ACC", Game.GENSHIN, "asia", "DONE")
         with (
             patch("src.api.redeem_exchange.exchange_cdkey") as mock_exchange,
@@ -246,7 +246,7 @@ class TestRedeemCodesForRegion:
                 "asia",
                 "800000001",
                 ["DONE", "FRESH"],
-                known_failures=store,
+                known_outcomes=store,
             )
 
         assert mock_exchange.call_count == 1  # only FRESH
@@ -260,9 +260,9 @@ class TestRedeemCodesForRegion:
     ):
         """A corrupt known-failure entry never crashes the run: the code
         is attempted normally instead of being skipped."""
-        from src.utils.known_failures import KnownFailuresStore
+        from src.known_outcomes import KnownOutcomesStore
 
-        store = KnownFailuresStore(tmp_path / "known.json")
+        store = KnownOutcomesStore(tmp_path / "known.json")
         store.entries["TEST_ACC|gs|asia|USED|-2017"] = "not-a-dict"
         store.entries["TEST_ACC|gs|asia|BADRET|-2017"] = {
             "retcode": "-2017",
@@ -280,7 +280,7 @@ class TestRedeemCodesForRegion:
                 "asia",
                 "800000001",
                 ["USED", "BADRET"],
-                known_failures=store,
+                known_outcomes=store,
             )
 
         assert mock_exchange.call_count == 2

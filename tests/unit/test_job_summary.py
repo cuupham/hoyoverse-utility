@@ -1,8 +1,8 @@
-"""Tests cho summary.py - GitHub job summary"""
+"""Tests cho job_summary.py - GitHub job summary"""
 
 from src.config import VERDICT_FAILED
+from src.job_summary import SUMMARY_PATH_ENV, build_summary, write_job_summary
 from src.models.game import Game
-from src.utils.summary import SUMMARY_PATH_ENV, build_summary, write_job_summary
 
 
 def _result(status, **extra):

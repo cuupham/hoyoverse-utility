@@ -9,7 +9,7 @@ from src.api.request_builder import (
     build_source_info,
 )
 from src.models.game import REGIONS, Game
-from src.utils.timekeeping import unix_ms
+from src.timekeeping import unix_ms
 
 
 class TestBuildRpcHeaders:

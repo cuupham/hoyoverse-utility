@@ -1,6 +1,6 @@
 """Operational settings, messages and provider codes.
 
-Boundary: browser fingerprint values live in src/constants.py;
+Boundary: browser fingerprint values live in src/fingerprint.py;
 per-game metadata lives in src/games.json.
 """
 

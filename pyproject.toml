@@ -15,3 +15,15 @@ select = ["E9", "F", "I", "UP", "B", "SIM", "RET"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["."]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"
+markers = [
+    "live: Tests gọi thật tới HoYoLab API (cần cookie trong env). Chạy: pytest -m live",
+]

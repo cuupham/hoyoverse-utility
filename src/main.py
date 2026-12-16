@@ -8,14 +8,24 @@ import os
 import sys
 from datetime import UTC, datetime
 
-from src.api.checkin import check_cookie, run_checkin_for_account
+from src.account_sources import (
+    account_sort_key,
+    load_account_metadata,
+    load_accounts,
+)
+from src.api.checkin import run_checkin_for_account
 from src.api.client import HttpSession, create_session
+from src.api.cookie_validation import check_cookie
 from src.api.redeem_exchange import run_redeem_for_account
-from src.api.redeem_fetch import fetch_all_uids, fetch_cdkeys
+from src.api.redeem_fetch import fetch_cdkeys
+from src.api.roles import fetch_all_uids
 from src.config import (
     KNOWN_NON_FATAL_REDEEM_RETCODES,
     SYSTEM_MESSAGES,
 )
+from src.job_summary import write_job_summary
+from src.known_outcomes import KnownOutcomesStore
+from src.logger import execution_context, log_error
 from src.models.account import Account
 from src.models.game import Game
 from src.models.results import (
@@ -31,16 +41,8 @@ from src.models.results import (
     RunMode,
     iter_redeem_results,
 )
-from src.utils.environment import (
-    account_sort_key,
-    load_account_metadata,
-    load_accounts,
-)
-from src.utils.known_failures import KnownFailuresStore
-from src.utils.logger import ctx, log_error
-from src.utils.result_file import build_run_result, write_run_result
-from src.utils.sanitize import mask_sensitive, redact_sensitive
-from src.utils.summary import write_job_summary
+from src.run_result import build_run_result, write_run_result
+from src.sanitize import mask_sensitive, redact_sensitive
 
 
 async def validate_accounts(
@@ -58,22 +60,22 @@ async def validate_accounts(
     secret và không đổi hành vi.
     """
     meta = metadata or {}
-    tasks = [check_cookie(session, acc) for acc in accounts]
+    tasks = [check_cookie(session, account) for account in accounts]
     results = await asyncio.gather(*tasks)
 
     valid_accounts = []
     errors = []
     email_masks: dict[str, str | None] = {}
-    for acc, result in zip(accounts, results, strict=True):
-        email_masks[acc.name] = result.get("email_mask")
+    for account, result in zip(accounts, results, strict=True):
+        email_masks[account.name] = result.get("email_mask")
         if result["valid"]:
-            valid_accounts.append(acc)
+            valid_accounts.append(account)
         else:
             error_text = result["error"] or SYSTEM_MESSAGES["ERR_INVALID_RESPONSE"]
             if result.get("status") == "invalid_credentials":
                 # check_cookie already says the cookie is expired; add the
                 # human note (whose account, last rotation) when known.
-                note = meta.get(acc.name, {})
+                note = meta.get(account.name, {})
                 hint = " · ".join(
                     part
                     for part in (
@@ -88,9 +90,9 @@ async def validate_accounts(
                 )
                 if hint:
                     error_text = f"{error_text} ({hint})"
-            errors.append(f"{acc.name} · {error_text}")
+            errors.append(f"{account.name} · {error_text}")
             if result.get("status") == "check_failed":
-                valid_accounts.append(acc)
+                valid_accounts.append(account)
 
     return AccountValidationResult(valid_accounts, errors, email_masks)
 
@@ -100,9 +102,11 @@ async def run_checkin(
     accounts: list[Account],
 ) -> CheckinResults:
     """Chạy check-in cho tất cả accounts song song."""
-    tasks = [run_checkin_for_account(session, acc) for acc in accounts]
+    tasks = [run_checkin_for_account(session, account) for account in accounts]
     results = await asyncio.gather(*tasks)
-    return {acc.name: res for acc, res in zip(accounts, results, strict=True)}
+    return {
+        account.name: result for account, result in zip(accounts, results, strict=True)
+    }
 
 
 async def _fetch_cdkeys_with_fallback(
@@ -141,7 +145,9 @@ async def fetch_account_uids(
     Returns the UIDs by account/game/region plus one error line per
     account whose fetch failed; successful accounts are kept either way.
     """
-    results = await asyncio.gather(*(fetch_all_uids(session, acc) for acc in accounts))
+    results = await asyncio.gather(
+        *(fetch_all_uids(session, account) for account in accounts)
+    )
     account_uids: AccountUids = {}
     errors = []
     for account, result in zip(accounts, results, strict=True):
@@ -193,14 +199,14 @@ async def run_redeem_for_all(
     accounts: list[Account],
     cdkeys: dict[Game, list[str]],
     account_uids: AccountUids,
-    known_failures: KnownFailuresStore | None = None,
+    known_outcomes: KnownOutcomesStore | None = None,
 ) -> RedemptionResults:
     """Thực thi redeem cho các accounts có UID."""
     eligible = [
-        acc
-        for acc in accounts
+        account
+        for account in accounts
         if any(
-            cdkeys.get(game) and account_uids.get(acc.name, {}).get(game)
+            cdkeys.get(game) and account_uids.get(account.name, {}).get(game)
             for game in Game
         )
     ]
@@ -212,15 +218,17 @@ async def run_redeem_for_all(
         *(
             run_redeem_for_account(
                 session,
-                acc,
+                account,
                 cdkeys,
-                account_uids[acc.name],
-                known_failures=known_failures,
+                account_uids[account.name],
+                known_outcomes=known_outcomes,
             )
-            for acc in eligible
+            for account in eligible
         )
     )
-    return {acc.name: res for acc, res in zip(eligible, results, strict=True)}
+    return {
+        account.name: result for account, result in zip(eligible, results, strict=True)
+    }
 
 
 def _describe(result: CheckinResult | RedeemResult) -> str:
@@ -331,16 +339,16 @@ def _write_early_run_result(
             run_id=run_id,
             trigger=trigger,
             commit=commit,
-            trace_id=ctx.trace_id,
+            trace_id=execution_context.trace_id,
             started_at=started_at,
             finished_at=finished_at,
             accounts=[
                 {
-                    "name": acc.name,
-                    "valid": acc.name in names,
-                    "email_mask": masks.get(acc.name),
+                    "name": account.name,
+                    "valid": account.name in names,
+                    "email_mask": masks.get(account.name),
                 }
-                for acc in accounts
+                for account in accounts
             ],
             checkin_results={},
             redeem_results={},
@@ -350,7 +358,7 @@ def _write_early_run_result(
             mode=mode,
         )
     )
-    write_job_summary({}, failures, ctx.elapsed_seconds, mode=mode)
+    write_job_summary({}, failures, execution_context.elapsed_seconds, mode=mode)
 
 
 async def main(cli_args: argparse.Namespace | None = None) -> None:
@@ -368,7 +376,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         getattr(cli_args, "mode", "full") if cli_args is not None else "full"
     )
     started_at = datetime.now(UTC)
-    ctx.reset_timer()
+    execution_context.reset_timer()
 
     # Bước 1: Đọc accounts (env mặc định; --accounts-from / ACCOUNTS_SOURCE đổi nguồn)
     try:
@@ -406,10 +414,10 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
 
     # checkin-only never redeems, so it must not load/save (or prune)
     # the remembered redeem-outcome state either.
-    known_failures: KnownFailuresStore | None = None
+    known_outcomes: KnownOutcomesStore | None = None
     if mode != "checkin-only":
-        known_failures = KnownFailuresStore()
-        known_failures.load()
+        known_outcomes = KnownOutcomesStore()
+        known_outcomes.load()
     checkin_results: CheckinResults = {}
     redeem_results: RedemptionResults = {}
     cdkeys: dict[Game, list[str]] = {game: [] for game in Game}
@@ -424,7 +432,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         validation = await validate_accounts(session, accounts, load_account_metadata())
         valid_accounts = validation.valid_accounts
         validation_masks = validation.email_masks
-        valid_names = {acc.name for acc in valid_accounts}
+        valid_names = {account.name for account in valid_accounts}
         failures += validation.errors
         if not valid_accounts:
             log_error("SYSTEM", SYSTEM_MESSAGES["VALIDATION_ALL_FAILED"])
@@ -473,7 +481,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
                     valid_accounts,
                     cdkeys,
                     account_uids,
-                    known_failures=known_failures,
+                    known_outcomes=known_outcomes,
                 )
                 if redeem_results:
                     failures += _redeem_failures(redeem_results)
@@ -481,14 +489,14 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     # Session đã đóng: ghi lại lỗi đã-biết rồi mới kết luận exit code.
     # Lưu state không bao giờ được đổi exit code (save() nuốt lỗi I/O).
     # checkin-only has no store: redeem state stays untouched.
-    if known_failures is not None:
-        known_failures.record_from_results(redeem_results)
+    if known_outcomes is not None:
+        known_outcomes.record_from_results(redeem_results)
         if any(cdkeys.values()):
             # Only prune when the fetch actually returned code data. An
             # all-failed (or empty) fetch must not count its codes as
             # "absent" — prune() itself also ignores games with no data.
-            known_failures.prune({game: set(codes) for game, codes in cdkeys.items()})
-        known_failures.save()
+            known_outcomes.prune({game: set(codes) for game, codes in cdkeys.items()})
+        known_outcomes.save()
 
     exit_code = 1 if failures else 0
     finished_at = datetime.now(UTC)
@@ -497,16 +505,16 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
         run_id=run_id,
         trigger=trigger,
         commit=commit,
-        trace_id=ctx.trace_id,
+        trace_id=execution_context.trace_id,
         started_at=started_at,
         finished_at=finished_at,
         accounts=[
             {
-                "name": acc.name,
-                "valid": acc.name in valid_names,
-                "email_mask": validation_masks.get(acc.name),
+                "name": account.name,
+                "valid": account.name in valid_names,
+                "email_mask": validation_masks.get(account.name),
             }
-            for acc in accounts
+            for account in accounts
         ],
         checkin_results=checkin_results,
         redeem_results=redeem_results,
@@ -523,7 +531,7 @@ async def main(cli_args: argparse.Namespace | None = None) -> None:
     write_job_summary(
         checkin_results,
         failures,
-        ctx.elapsed_seconds,
+        execution_context.elapsed_seconds,
         redeem_results,
         mode=mode,
         batch_offline_at=batch_offline_at,

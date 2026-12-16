@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 
 from src.config import SYSTEM_MESSAGES, VERDICT_FAILED, VERDICT_OK
+from src.labels import checkin_label, format_result_line
 from src.models.game import Game
 from src.models.results import (
     AccountUids,
@@ -19,9 +20,8 @@ from src.models.results import (
     redeem_status,
     region_codes,
 )
-from src.utils.display import checkin_label, format_result_line
-from src.utils.sanitize import mask_sensitive, redact_sensitive
-from src.utils.timekeeping import TZ
+from src.sanitize import mask_sensitive, redact_sensitive
+from src.timekeeping import TZ
 
 SUMMARY_PATH_ENV = "GITHUB_STEP_SUMMARY"
 

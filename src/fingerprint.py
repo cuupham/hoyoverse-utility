@@ -1,4 +1,4 @@
-"""Browser fingerprint profile and shared JSON serialization.
+"""Browser fingerprint profile: version-locked Chrome identity values.
 
 Boundary: fingerprint/version-locked values live here; operational
 settings, messages and provider codes live in src/config.py.
@@ -11,7 +11,7 @@ settings, messages and provider codes live in src/config.py.
 # targets are macOS presets (chrome150/chrome154), which mismatch
 # the Windows profile declared below. scripts/check_fingerprint.py
 # probes preset platforms in CI and warns about newer Windows
-# targets. Upgrade procedure: requirements/architecture.md,
+# targets. Upgrade procedure: docs/architecture.md,
 # "Chrome fingerprint upgrades".
 CHROME_VERSION = "152"
 IMPERSONATE_TARGET = f"chrome{CHROME_VERSION}"
@@ -20,6 +20,3 @@ IMPERSONATE_TARGET = f"chrome{CHROME_VERSION}"
 # bumping CHROME_VERSION without updating it fails the version-lock
 # test instead of silently sending a mismatched brand list.
 SEC_CH_UA = '"Chromium";v="152", "Not?A_Brand";v="24", "Google Chrome";v="152"'
-
-# Compact JSON shared by page-info and source-info request fields.
-JSON_SEPARATORS = (",", ":")
