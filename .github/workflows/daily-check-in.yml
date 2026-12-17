@@ -1,4 +1,8 @@
 name: Daily Check-in
+# Mode + caller token in the run title let the external dispatcher tell
+# its own run from a manual/other-mode run (the runs API does not expose
+# workflow_dispatch inputs).
+run-name: Daily Check-in (${{ inputs.mode || 'full' }}) ${{ inputs.dispatch_token }}
 
 on:
   # No built-in schedule: GitHub's schedule trigger can start hours
@@ -19,6 +23,11 @@ on:
           - full
           - redeem-only
           - checkin-only
+      dispatch_token:
+        description: 'Optional caller token echoed in the run title'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
